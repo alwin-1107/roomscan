@@ -1,12 +1,5 @@
-# RoomScan — production container
-# Built for Hugging Face Spaces (Docker SDK), which requires the app to listen
-# on port 7860. Works on any other Docker host too — just override PORT.
-
 FROM python:3.12-slim
 
-# glib is needed by opencv-python-headless for image codec support on slim images.
-# (headless build avoids the classic "libGL.so.1 not found" crash entirely,
-# so no libgl1 / X11 packages are required here.)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libgl1 \
     libglib2.0-0 \
@@ -14,17 +7,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-# Install deps first so this layer is cached across code-only changes
+# Install CPU-only torch/torchvision FIRST, from PyTorch's own CPU wheel index.
+# This must happen before requirements.txt is installed — otherwise ultralytics
+# pulls in the default GPU build (~2GB of unused CUDA libraries on a CPU Space).
+RUN pip install --no-cache-dir torch torchvision --index-url https://download.pytorch.org/whl/cpu
+
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy the rest of the project (includes yolov8n-seg.pt, templates/, static/)
 COPY . .
 
 ENV PORT=7860
 EXPOSE 7860
 
-# 1 worker to avoid loading the YOLO model into memory multiple times;
-# 4 threads so a Gemini VLM call (I/O-bound) doesn't block a YOLO request.
-# 120s timeout covers a cold model load plus CLAHE + inference on a free CPU.
 CMD ["gunicorn", "--bind", "0.0.0.0:7860", "--workers", "1", "--threads", "4", "--timeout", "120", "app:app"]
