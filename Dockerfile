@@ -7,6 +7,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
+ENV PYTHONUNBUFFERED=1
+
 # Install CPU-only torch/torchvision FIRST, from PyTorch's own CPU wheel index.
 # This must happen before requirements.txt is installed — otherwise ultralytics
 # pulls in the default GPU build (~2GB of unused CUDA libraries on a CPU Space).
