@@ -20,11 +20,6 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Copy the rest of the project (includes yolov8n-seg.pt, templates/, static/)
 COPY . .
 
-# Safety net: if yolov8n-seg.pt ever isn't present in the build context
-# (e.g. .gitignore regression, LFS issue), fetch it from Ultralytics at
-# build time instead of failing at container boot.
-RUN python -c "from ultralytics import YOLO; YOLO('yolov8n-seg.pt')"
-
 ENV PORT=7860
 EXPOSE 7860
 
