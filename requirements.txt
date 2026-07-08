@@ -1,0 +1,8 @@
+Flask
+Flask-Cors
+ultralytics
+opencv-python-headless
+numpy
+requests
+python-dotenv
+gunicorn

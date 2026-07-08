@@ -1,0 +1,1339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>RoomScan · AR</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--blue:#4F8EF7;--mint:#00DDA8;--text:#E8ECF5;--muted:#52607C;--panel:rgba(6,8,18,.9);--border:rgba(255,255,255,.07)}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;background:#000;
+  font-family:'Syne',system-ui,sans-serif;color:var(--text);
+  -webkit-font-smoothing:antialiased;touch-action:none}
+
+/* ── LAYER STACK ──
+   1 camera video   (real world)
+   2 Three.js canvas (3D object, transparent bg)
+   3 scan particle canvas
+   4 UI chrome                                   */
+#cam{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;z-index:1}
+#three-c{position:fixed;inset:0;width:100%;height:100%;z-index:2;background:transparent}
+#scan-c{position:fixed;inset:0;width:100%;height:100%;z-index:3;pointer-events:none;transition:opacity .6s}
+#ui{position:fixed;inset:0;z-index:4;pointer-events:none}
+
+/* ── START SCREEN ── */
+#start-screen{position:fixed;inset:0;z-index:50;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:18px;background:rgba(5,7,14,.93);backdrop-filter:blur(18px)}
+#start-screen.gone{display:none}
+.sl{font-size:22px;font-weight:800;letter-spacing:-.5px}
+.sl em{font-style:normal;color:var(--blue)}
+.sd{font-family:'DM Mono',monospace;font-size:10px;letter-spacing:1.5px;
+  text-transform:uppercase;color:var(--muted);text-align:center;line-height:2.2;max-width:260px}
+.fov-info{font-family:'DM Mono',monospace;font-size:9px;letter-spacing:1px;
+  color:rgba(79,142,247,.7);background:rgba(79,142,247,.08);
+  border:1px solid rgba(79,142,247,.2);border-radius:8px;
+  padding:7px 14px;text-align:center;max-width:290px}
+
+/* ── SURFACE SELECTOR ── */
+.surf-sel{display:flex;flex-direction:column;align-items:center;gap:8px;width:290px}
+.surf-sel-label{font-family:'DM Mono',monospace;font-size:8px;letter-spacing:2px;
+  text-transform:uppercase;color:var(--muted)}
+.surf-sel-row{display:flex;gap:8px;width:100%}
+.surf-chip{flex:1;padding:10px 4px;border-radius:10px;text-align:center;
+  font-size:11px;font-weight:700;letter-spacing:.2px;line-height:1.4;
+  border:1px solid var(--border);background:rgba(255,255,255,.04);
+  color:var(--muted);cursor:pointer;transition:all .2s;pointer-events:all;
+  -webkit-tap-highlight-color:transparent}
+.surf-chip.on{background:rgba(0,221,168,.12);border-color:var(--mint);color:var(--mint)}
+
+/* Surface info badge */
+#surf-info{font-family:'DM Mono',monospace;font-size:9px;letter-spacing:1px;
+  color:rgba(0,221,168,.7);background:rgba(0,221,168,.07);
+  border:1px solid rgba(0,221,168,.18);border-radius:8px;
+  padding:6px 14px;text-align:center;max-width:290px;transition:opacity .3s}
+
+#start-btn{padding:16px 48px;border-radius:14px;border:none;
+  background:linear-gradient(135deg,#2563EB,#7C3AED);
+  color:#fff;font-family:'Syne',sans-serif;font-size:16px;font-weight:700;
+  cursor:pointer;box-shadow:0 8px 32px rgba(37,99,235,.4);pointer-events:all;
+  -webkit-tap-highlight-color:transparent}
+
+/* ── TOP BAR ── */
+#top-bar{position:absolute;top:0;left:0;right:0;
+  display:flex;align-items:center;justify-content:space-between;
+  padding:52px 18px 16px;pointer-events:all;
+  background:linear-gradient(to bottom,rgba(0,0,0,.68),transparent)}
+.tbar-back{width:40px;height:40px;border-radius:50%;
+  background:rgba(0,0,0,.5);backdrop-filter:blur(10px);
+  border:1px solid var(--border);display:flex;align-items:center;
+  justify-content:center;cursor:pointer;font-size:17px;color:var(--text)}
+#dims-badge{background:var(--panel);backdrop-filter:blur(12px);
+  border:1px solid var(--border);border-radius:20px;
+  padding:8px 16px;font-family:'DM Mono',monospace;font-size:11px;
+  letter-spacing:.8px;color:rgba(255,255,255,.7);text-align:right;line-height:1.5}
+
+/* ── SCAN STATUS ── */
+#scan-status{position:absolute;bottom:148px;left:50%;transform:translateX(-50%);
+  display:flex;flex-direction:column;align-items:center;gap:12px;
+  pointer-events:none;transition:opacity .5s}
+#scan-label{font-family:'DM Mono',monospace;font-size:10px;letter-spacing:2.5px;
+  text-transform:uppercase;color:rgba(255,255,255,.5)}
+#scan-bar-wrap{width:180px;height:3px;background:rgba(255,255,255,.1);border-radius:2px;overflow:hidden}
+#scan-bar{height:100%;width:0%;background:var(--blue);border-radius:2px;transition:width .1s linear}
+
+/* ── PLACE HINT ── */
+#place-hint{position:absolute;bottom:148px;left:50%;transform:translateX(-50%);
+  background:var(--panel);backdrop-filter:blur(14px);
+  border:1px solid var(--border);border-radius:20px;
+  padding:10px 22px;font-size:13px;font-weight:600;letter-spacing:.3px;
+  white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .4s}
+#place-hint.show{opacity:1}
+
+/* ── BOTTOM CTRL BAR ── */
+#ctrl-bar{position:absolute;bottom:0;left:0;right:0;
+  padding:14px 16px 46px;
+  background:linear-gradient(to top,rgba(0,0,0,.72),transparent);
+  display:flex;align-items:center;justify-content:space-between;
+  gap:10px;pointer-events:all;opacity:0;transition:opacity .4s}
+#ctrl-bar.show{opacity:1}
+.ctrl-pill{display:flex;align-items:center;gap:5px;padding:9px 14px;
+  border-radius:20px;border:1px solid var(--border);
+  background:var(--panel);backdrop-filter:blur(12px);
+  font-family:'DM Mono',monospace;font-size:9px;letter-spacing:1px;
+  text-transform:uppercase;color:var(--muted);cursor:pointer;transition:all .2s}
+.ctrl-pill.active{border-color:var(--blue);color:var(--text)}
+
+/* Zoom pill — always shows live zoom % when object is placed */
+#zoom-pill{border-color:rgba(79,142,247,.4);color:var(--blue);min-width:72px;justify-content:center}
+#zoom-pill .zp-val{font-size:13px;font-weight:700;letter-spacing:-.5px;color:var(--blue)}
+
+#repos-btn{padding:11px 18px;border-radius:12px;border:1px solid var(--border);
+  background:rgba(255,255,255,.1);backdrop-filter:blur(10px);
+  color:var(--text);font-family:'Syne',sans-serif;font-size:13px;
+  font-weight:700;cursor:pointer}
+
+/* ── SCALE TOAST (shows detailed dims during pinch) ── */
+#scale-toast{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+  background:var(--panel);backdrop-filter:blur(14px);
+  border:1px solid var(--blue);border-radius:14px;
+  padding:10px 20px;text-align:center;pointer-events:none;
+  opacity:0;transition:opacity .3s}
+#st-pct{font-family:'DM Mono',monospace;font-size:20px;font-weight:500;color:var(--blue)}
+#st-dims{font-family:'DM Mono',monospace;font-size:9px;letter-spacing:1.5px;
+  text-transform:uppercase;color:var(--muted);margin-top:3px}
+
+/* ── SURFACE BADGE ── */
+#surface-badge{position:absolute;bottom:106px;left:16px;pointer-events:none;
+  background:var(--panel);backdrop-filter:blur(12px);border:1px solid rgba(0,221,168,.2);
+  border-radius:12px;padding:7px 12px;
+  font-family:'DM Mono',monospace;font-size:9px;letter-spacing:1px;
+  text-transform:uppercase;color:rgba(0,221,168,.6);
+  opacity:0;transition:opacity .4s}
+#surface-badge.show{opacity:1}
+
+/* ── RESET SCALE BUTTON ── */
+#reset-scale-btn{position:absolute;bottom:106px;right:16px;pointer-events:all;
+  background:var(--panel);backdrop-filter:blur(12px);border:1px solid var(--border);
+  border-radius:12px;padding:8px 14px;
+  font-family:'DM Mono',monospace;font-size:10px;letter-spacing:1px;
+  text-transform:uppercase;color:var(--muted);cursor:pointer;
+  opacity:0;transition:opacity .4s}
+#reset-scale-btn.show{opacity:1}
+
+/* Dimension annotation labels */
+.dim-label{
+  background:rgba(7,9,18,.80);
+  border:1px solid rgba(79,142,247,.55);
+  border-radius:8px;
+  padding:3px 9px;
+  font-family:'DM Mono',monospace;
+  font-size:10px;
+  font-weight:600;
+  color:#E8ECF5;
+  white-space:nowrap;
+  pointer-events:none;
+  backdrop-filter:blur(6px);
+  -webkit-backdrop-filter:blur(6px);
+  letter-spacing:.5px;
+}
+.dim-label .axis{ color:#4F8EF7; }
+
+/* AR capture button */
+#capture-btn{
+  position:absolute;
+  bottom:106px;
+  left:50%;
+  transform:translateX(-50%);
+  z-index:40;
+  display:none;
+  align-items:center;gap:6px;
+  padding:9px 20px;border-radius:22px;
+  background:rgba(7,9,18,.80);
+  border:1px solid rgba(255,255,255,.22);
+  color:#E8ECF5;
+  font-family:'DM Mono',monospace;
+  font-size:10px;letter-spacing:1px;text-transform:uppercase;
+  cursor:pointer;
+  pointer-events:all;  /* #ui has pointer-events:none — must opt back in explicitly */
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  -webkit-tap-highlight-color:transparent;
+}
+#capture-btn.show{ display:flex; }
+
+/* Capture result notification — brief pill above the save button */
+#cap-notify{
+  position:absolute;bottom:158px;left:50%;transform:translateX(-50%) translateY(8px);
+  background:rgba(7,9,18,.88);border:1px solid rgba(255,255,255,.22);border-radius:20px;
+  padding:8px 18px;font-family:'DM Mono',monospace;font-size:10px;letter-spacing:1px;
+  text-transform:uppercase;color:#E8ECF5;white-space:nowrap;pointer-events:none;
+  opacity:0;transition:opacity .25s,transform .25s;z-index:41;backdrop-filter:blur(12px)}
+#cap-notify.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+/* ── ERR ── */
+#err-panel{position:fixed;inset:0;z-index:60;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:14px;background:rgba(5,7,14,.93);backdrop-filter:blur(18px)}
+#err-panel[hidden]{display:none}
+.ei{font-size:38px}.em{font-family:'DM Mono',monospace;font-size:11px;
+  color:var(--muted);text-align:center;line-height:1.9;max-width:280px}
+#err-back{padding:12px 32px;border-radius:10px;border:1px solid var(--border);
+  background:transparent;color:var(--text);font-family:'Syne',sans-serif;
+  font-size:14px;font-weight:700;cursor:pointer;pointer-events:all}
+</style>
+</head>
+<body>
+
+<!-- Camera background -->
+<video id="cam" autoplay playsinline muted></video>
+<!-- Three.js overlay -->
+<canvas id="three-c"></canvas>
+<!-- Particle scan -->
+<canvas id="scan-c"></canvas>
+
+<!-- UI -->
+<div id="ui">
+  <div id="top-bar">
+    <div class="tbar-back" onclick="history.back()">←</div>
+    <div id="dims-badge">—</div>
+  </div>
+
+  <div id="scan-status">
+    <div id="scan-label">SCANNING FLOOR</div>
+    <div id="scan-bar-wrap"><div id="scan-bar"></div></div>
+  </div>
+
+  <div id="place-hint">Tap floor to place object</div>
+
+  <!-- Scale toast — shows detailed dims during pinch, fades after -->
+  <div id="scale-toast">
+    <div id="st-pct">100%</div>
+    <div id="st-dims">—</div>
+  </div>
+
+  <!-- Surface badge (shown once placed) -->
+  <div id="surface-badge">—</div>
+
+  <!-- Reset scale -->
+  <button id="reset-scale-btn" onclick="resetScale()">↺ 1:1 TRUE SIZE</button>
+  <button id="capture-btn" onclick="captureAR()">📸  Save AR Photo</button>
+  <div id="cap-notify"></div>
+
+  <div id="ctrl-bar">
+    <div class="ctrl-pill active">↻ DRAG ROTATE</div>
+    <button id="repos-btn" onclick="reposition()">⊕ Move</button>
+    <!-- Persistent zoom % indicator — live, always visible when placed -->
+    <div class="ctrl-pill active" id="zoom-pill">⤡ <span class="zp-val" id="zoom-pct">100%</span></div>
+  </div>
+</div>
+
+<!-- Start screen -->
+<div id="start-screen">
+  <div class="sl">Room<em>Scan</em></div>
+  <div class="sd">
+    Camera opens your real room<br>
+    Tap the surface to place the object<br>
+    Drag to rotate · Pinch to scale
+  </div>
+  <div class="fov-info" id="fov-info">Calibrating camera…</div>
+
+  <div class="surf-sel">
+    <div class="surf-sel-label">Object is resting on</div>
+    <div class="surf-sel-row">
+      <div class="surf-chip on" data-h="0"  onclick="setSurface(0)">🪵<br>Floor</div>
+      <div class="surf-chip"    data-h="70" onclick="setSurface(70)">🪑<br>Table<br><span style="font-size:8px;opacity:.6">~70 cm</span></div>
+      <div class="surf-chip"    data-h="90" onclick="setSurface(90)">🍳<br>Counter<br><span style="font-size:8px;opacity:.6">~90 cm</span></div>
+    </div>
+  </div>
+  <div id="surf-info">📐 Camera drop: 1.50 m above floor</div>
+
+  <!-- Hold-height selector: lets user declare real-world phone height
+       so camera.position.y matches reality (eliminates placement parallax) -->
+  <div class="surf-sel" style="margin-top:0">
+    <div class="surf-sel-label">I'm holding the phone at</div>
+    <div class="surf-sel-row">
+      <div class="surf-chip"    data-cy="1.1" onclick="setHoldHeight(1.1)">📱<br>Low<br><span style="font-size:8px;opacity:.6">~1.1 m</span></div>
+      <div class="surf-chip on" data-cy="1.5" onclick="setHoldHeight(1.5)">🧍<br>Chest<br><span style="font-size:8px;opacity:.6">~1.5 m</span></div>
+      <div class="surf-chip"    data-cy="1.8" onclick="setHoldHeight(1.8)">🙋<br>High<br><span style="font-size:8px;opacity:.6">~1.8 m</span></div>
+    </div>
+  </div>
+
+  <button id="start-btn" onclick="bootAR()">Open Camera</button>
+</div>
+
+<!-- Error -->
+<div id="err-panel" hidden>
+  <div class="ei">📷</div>
+  <div class="em" id="err-msg">Camera unavailable</div>
+  <button id="err-back" onclick="history.back()">← Go Back</button>
+</div>
+
+<!-- localForage: IndexedDB wrapper, matches index.html -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/localforage/1.10.0/localforage.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<!-- CSS2DRenderer r128: floating HTML labels anchored to 3D objects -->
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/renderers/CSS2DRenderer.js"></script>
+<script>
+/* ════════════════════════════════════════════════════════
+   1 — DATA from index.html (localStorage)
+   Single JSON object: ar_object_data
+   Fields: shape, width_cm, height_cm, length_cm,
+           cutout_url (front view), side_cutout_url (side view),
+           surface_height_cm
+════════════════════════════════════════════════════════ */
+var DATA = {
+  shape: 'rectangular',
+  width_cm: 30,
+  height_cm: 45,
+  length_cm: 20,
+  cutout_url: null,
+  side_cutout_url: null,
+  surface_height_cm: 0
+};
+/* Step 1 (sync): slim payload from localStorage — immediate, no textures */
+try {
+  var _d = localStorage.getItem('ar_object_data');
+  if (_d) DATA = Object.assign({}, DATA, JSON.parse(_d));
+} catch {}
+
+/* Step 2 (async): full payload from IndexedDB — includes cutout textures.
+   Stored as a Promise so bootAR() can await it before calling buildObject(). */
+var _idbReady = (typeof localforage !== 'undefined')
+  ? localforage.getItem('ar_object_data').then(function(stored) {
+      if (stored && typeof stored === 'object') {
+        DATA = Object.assign({}, DATA, stored);
+      }
+    }).catch(function(e) {
+      console.warn('[ar.html] IndexedDB read failed — using localStorage fallback:', e);
+    })
+  : Promise.resolve();
+
+var CAM_EXIF = { fl35: null, vW: 0, vH: 0 };
+try {
+  var _e = localStorage.getItem('cam_exif');
+  if (_e) CAM_EXIF = Object.assign({}, CAM_EXIF, JSON.parse(_e));
+} catch {}
+
+/* True dimensions in metres */
+var OBJ = {
+  w: DATA.width_cm  / 100,
+  h: DATA.height_cm / 100,
+  l: DATA.length_cm / 100
+};
+
+/* ════════════════════════════════════════════════════════
+   2 — SURFACE HEIGHT
+   Fixes 1:1 perspective drift when object is on a table/counter.
+   Camera stays fixed at y=1.5 m; floor plane shifts to y=surfaceH
+   so camera-to-surface distance = 1.5 − surfaceH (matches reality).
+════════════════════════════════════════════════════════ */
+var surfaceH = (DATA.surface_height_cm || 0) / 100;  /* metres */
+
+/* THREE.Plane: normal (0,1,0), constant = -surfaceH (plane at y=surfaceH) */
+var _fp = new THREE.Plane(new THREE.Vector3(0, 1, 0), -surfaceH);
+
+var floorMesh = null;
+
+function surfaceLabel() {
+  if (surfaceH >= 0.85) return 'COUNTER TOP';
+  if (surfaceH >= 0.45) return 'TABLE SURFACE';
+  return 'FLOOR';
+}
+
+function updateSurfaceInfo() {
+  var drop = (CAMERA_Y - surfaceH).toFixed(2);
+  document.getElementById('surf-info').textContent =
+    '📐 Camera drop: ' + drop + ' m above ' + surfaceLabel().toLowerCase();
+}
+
+/* ── HOLD HEIGHT — parallax calibration ───────────────────────────
+   camera.position.y must match the real-world phone height above the
+   virtual floor origin. A mismatch (e.g. phone at 1.2 m, camera at
+   1.5 m) causes the raycaster to hit the floor plane at the wrong
+   angle, offsetting placed objects from where the user tapped.
+   The user self-declares before opening the camera; the value can
+   also be adjusted after boot (camera.position.y updates live).    */
+function setHoldHeight(metres) {
+  CAMERA_Y = metres;
+  if (camera) camera.position.y = CAMERA_Y;
+  updateSurfaceInfo();
+  document.querySelectorAll('[data-cy]').forEach(function(el) {
+    el.classList.toggle('on', parseFloat(el.dataset.cy) === metres);
+  });
+}
+
+function setSurface(cm) {
+  surfaceH = cm / 100;
+  _fp.constant = -surfaceH;
+  if (floorMesh) floorMesh.position.y = surfaceH;
+  if (shadowMesh && shadowMesh.visible) shadowMesh.position.y = surfaceH + 0.002;
+  document.querySelectorAll('.surf-chip').forEach(function(el) {
+    el.classList.toggle('on', Number(el.dataset.h) === cm);
+  });
+  updateSurfaceInfo();
+}
+
+/* Sync chips to DATA.surface_height_cm on load */
+(function initSurfaceUI() {
+  var initCm = Math.round(surfaceH * 100);
+  document.querySelectorAll('.surf-chip').forEach(function(el) {
+    el.classList.toggle('on', Number(el.dataset.h) === initCm);
+  });
+  updateSurfaceInfo();
+})();
+
+/* ════════════════════════════════════════════════════════
+   3 — DIMS BADGE (top-right, shows object true size)
+════════════════════════════════════════════════════════ */
+(function() {
+  var db = document.getElementById('dims-badge');
+  if (DATA.shape === 'circular') {
+    db.innerHTML = 'Ø ' + DATA.width_cm.toFixed(0) + ' cm';
+  } else if (DATA.shape === 'cylindrical') {
+    db.innerHTML = 'Ø ' + DATA.width_cm.toFixed(0) + ' cm<br>H ' + DATA.height_cm.toFixed(0) + ' cm';
+  } else {
+    db.innerHTML =
+      'W ' + DATA.width_cm.toFixed(0) +
+      '  H ' + DATA.height_cm.toFixed(0) +
+      '  D ' + DATA.length_cm.toFixed(0) + ' cm';
+  }
+})();
+
+/* ════════════════════════════════════════════════════════
+   4 — CAMERA FOV CALIBRATION (pinhole model)
+   EXIF FocalLengthIn35mmFilm → exact vertical FOV so 3D
+   objects appear at true real-world scale.
+════════════════════════════════════════════════════════ */
+var computedVFOV_deg = null;
+
+function calcFOV(fl35, vW, vH) {
+  var fl      = fl35 || 27;
+  var diag_px = Math.hypot(vW, vH);
+  var f       = fl * (diag_px / 43.27);
+  var vFOV    = 2 * Math.atan(vH / (2 * f));
+  return THREE.MathUtils.radToDeg(vFOV);
+}
+
+/* ════════════════════════════════════════════════════════
+   5 — STATE MACHINE   BOOT → SCANNING → READY → PLACED
+════════════════════════════════════════════════════════ */
+var STATE = 'BOOT';
+var scanProg = 0;
+
+function toState(s) {
+  STATE = s;
+  document.getElementById('scan-status').style.opacity = s === 'SCANNING' ? '1' : '0';
+  document.getElementById('scan-c').style.opacity      = s === 'SCANNING' ? '1' : '0';
+  document.getElementById('place-hint').classList.toggle('show', s === 'READY');
+  document.getElementById('ctrl-bar').classList.toggle('show',   s === 'PLACED');
+  document.getElementById('reset-scale-btn').classList.toggle('show', s === 'PLACED');
+  document.getElementById('capture-btn').classList.toggle('show', s === 'PLACED');
+  document.getElementById('surface-badge').classList.toggle('show', s === 'PLACED');
+  if (window._showDimLabels) window._showDimLabels(s === 'PLACED');
+  if (s === 'PLACED' || s === 'READY') {
+    document.getElementById('three-c').style.pointerEvents = 'all';
+  }
+}
+
+/* ════════════════════════════════════════════════════════
+   6 — PARTICLE SCAN OVERLAY
+════════════════════════════════════════════════════════ */
+var scanCanvas = document.getElementById('scan-c');
+var sctx       = scanCanvas.getContext('2d');
+var particles  = [];
+var SW = 0, SH = 0;
+
+function resizeScan() {
+  SW = scanCanvas.width = window.innerWidth;
+  SH = scanCanvas.height = window.innerHeight;
+}
+resizeScan();
+window.addEventListener('resize', resizeScan);
+
+for (var i = 0; i < 90; i++) {
+  particles.push({
+    nx:    0.05 + Math.random() * 0.9,
+    ny:    0.40 + Math.random() * 0.54,
+    r:     1.0  + Math.random() * 3.0,
+    phase: Math.random() * Math.PI * 2,
+    speed: 0.7  + Math.random() * 2.4,
+    born:  Math.random()
+  });
+}
+
+function drawScan(progress) {
+  sctx.clearRect(0, 0, SW, SH);
+  if (STATE !== 'SCANNING') return;
+  var t = Date.now() * 0.001;
+
+  var g = sctx.createRadialGradient(SW*.5, SH*.62, 0, SW*.5, SH*.62, SW*.65);
+  g.addColorStop(0, 'rgba(79,142,247,.05)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  sctx.fillStyle = g;
+  sctx.fillRect(0, 0, SW, SH);
+
+  particles.forEach(function(p) {
+    if (p.born > progress) return;
+    var age   = Math.min((progress - p.born) / (1 - p.born) * 3, 1);
+    var pulse = 0.3 + 0.65 * Math.abs(Math.sin(p.phase + t * p.speed));
+    sctx.beginPath();
+    sctx.arc(p.nx * SW, p.ny * SH, p.r, 0, Math.PI * 2);
+    sctx.fillStyle = 'rgba(79,142,247,' + (age * pulse).toFixed(3) + ')';
+    sctx.fill();
+  });
+
+  if (progress > 0.3) {
+    var conf   = (progress - 0.3) / 0.7;
+    var ry     = SH * 0.63;
+    var pulse2 = 1 + 0.07 * Math.sin(t * 4);
+    sctx.beginPath();
+    sctx.ellipse(SW*.5, ry, conf * 72 * pulse2, conf * 24 * pulse2, 0, 0, Math.PI * 2);
+    sctx.strokeStyle = 'rgba(79,142,247,' + (0.4 + conf * 0.5) + ')';
+    sctx.lineWidth = 1.5;
+    sctx.stroke();
+    if (conf > 0.6) {
+      sctx.beginPath();
+      sctx.arc(SW*.5, ry, 4 * conf, 0, Math.PI * 2);
+      sctx.fillStyle = 'rgba(0,221,168,' + conf + ')';
+      sctx.fill();
+    }
+  }
+}
+
+/* ════════════════════════════════════════════════════════
+   7 — THREE.JS SCENE
+   Camera at y=1.5 m. Shadow floor plane at y=surfaceH.
+════════════════════════════════════════════════════════ */
+var renderer, scene, camera, objGroup, reticleGroup, shadowMesh;
+var labelRenderer = null;   /* CSS2DRenderer for dimension labels */
+var W = window.innerWidth, H = window.innerHeight;
+
+function initThree(fov) {
+  renderer = new THREE.WebGLRenderer({
+    canvas: document.getElementById('three-c'),
+    antialias: true,
+    alpha: true,
+    preserveDrawingBuffer: true   /* required: captureAR() reads canvas after render */
+  });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setSize(W, H);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.setClearColor(0x000000, 0);  /* transparent — camera feed shows through */
+
+  scene = new THREE.Scene();
+
+  camera = new THREE.PerspectiveCamera(fov, W / H, 0.01, 60);
+  camera.position.set(0, CAMERA_Y, 0); /* uses hold-height selector value */
+
+  /* Lighting */
+  var hemi = new THREE.HemisphereLight(0xDDE8FF, 0x8B7355, 0.9);
+  scene.add(hemi);
+  var key = new THREE.DirectionalLight(0xffffff, 1.4);
+  key.position.set(2, 4, 2);
+  key.castShadow = true;
+  key.shadow.mapSize.set(1024, 1024);
+  key.shadow.radius = 6;
+  scene.add(key);
+  var fill = new THREE.DirectionalLight(0xB0C8FF, 0.45);
+  fill.position.set(-3, 2, -2);
+  scene.add(fill);
+
+  /* Shadow-receiving floor plane at y=surfaceH */
+  floorMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(40, 40),
+    new THREE.ShadowMaterial({ opacity: 0.22 })
+  );
+  floorMesh.rotation.x  = -Math.PI / 2;
+  floorMesh.position.y  = surfaceH;
+  floorMesh.receiveShadow = true;
+  scene.add(floorMesh);
+
+  /* Sync raycasting plane with surfaceH */
+  _fp.constant = -surfaceH;
+
+  buildReticle();
+
+  /* CSS2DRenderer — MUST be initialised BEFORE buildObject() so that the
+     labelRenderer variable is non-null when buildObject() checks it and
+     creates the CSS2DObject dimension labels.  Swapping the order was the
+     root cause of the floating dim labels disappearing entirely.           */
+  if (typeof THREE.CSS2DRenderer !== 'undefined') {
+    labelRenderer = new THREE.CSS2DRenderer();
+    labelRenderer.setSize(W, H);
+    labelRenderer.domElement.style.cssText =
+      'position:absolute;top:0;left:0;pointer-events:none;z-index:3;width:100%;height:100%';
+    /* Insert before #ui so labels stay below touch-event elements */
+    var uiEl = document.getElementById('ui');
+    uiEl.parentNode.insertBefore(labelRenderer.domElement, uiEl);
+  }
+
+  buildObject();  /* labelRenderer is now set — dim-label CSS2DObjects will be created */
+
+  window.addEventListener('resize', function() {
+    W = window.innerWidth; H = window.innerHeight;
+    camera.aspect = W / H;
+    camera.updateProjectionMatrix();
+    renderer.setSize(W, H);
+    if (labelRenderer) labelRenderer.setSize(W, H);
+    resizeScan();
+  });
+}
+
+/* ── RETICLE ── */
+function buildReticle() {
+  reticleGroup = new THREE.Group();
+  reticleGroup.visible = false;
+  var mat = new THREE.MeshBasicMaterial({
+    color: 0x4F8EF7, transparent: true, opacity: 0.85, side: THREE.DoubleSide
+  });
+  var outer = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.009, 8, 64), mat);
+  outer.rotation.x = -Math.PI / 2;
+  reticleGroup.add(outer);
+
+  var inner = new THREE.Mesh(
+    new THREE.TorusGeometry(0.07, 0.006, 8, 32),
+    new THREE.MeshBasicMaterial({ color: 0x93C5FD, transparent: true, opacity: 0.7, side: THREE.DoubleSide })
+  );
+  inner.rotation.x = -Math.PI / 2;
+  reticleGroup.add(inner);
+
+  var dot = new THREE.Mesh(
+    new THREE.CircleGeometry(0.018, 20),
+    new THREE.MeshBasicMaterial({ color: 0x00DDA8, transparent: true, opacity: 0.95 })
+  );
+  dot.rotation.x = -Math.PI / 2;
+  dot.position.y = 0.001;
+  reticleGroup.add(dot);
+
+  [0, 90, 180, 270].forEach(function(deg) {
+    var rad = deg * Math.PI / 180;
+    var pts = [
+      new THREE.Vector3(Math.cos(rad) * 0.22, 0, Math.sin(rad) * 0.22),
+      new THREE.Vector3(Math.cos(rad) * 0.29, 0, Math.sin(rad) * 0.29)
+    ];
+    reticleGroup.add(new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(pts),
+      new THREE.LineBasicMaterial({ color: 0x4F8EF7, transparent: true, opacity: 0.55 })
+    ));
+  });
+
+  scene.add(reticleGroup);
+}
+
+/* ── RETICLE POSITION ──
+   Cast ray from screen centre onto the surface plane.
+   Relaxed z-bounds: any valid intersection is accepted. */
+var _ray = new THREE.Raycaster();
+var _fpt = new THREE.Vector3();
+
+function updateReticle() {
+  if (STATE !== 'READY') return;
+  _ray.setFromCamera(new THREE.Vector2(0, -0.28), camera);
+  _ray.ray.intersectPlane(_fp, _fpt);
+  /* Accept any finite intersection — no artificial distance cap */
+  if (_fpt && isFinite(_fpt.x) && isFinite(_fpt.z)) {
+    reticleGroup.position.copy(_fpt);
+    reticleGroup.position.y = surfaceH + 0.003;
+    reticleGroup.visible = true;
+    var s = 1 + 0.07 * Math.sin(Date.now() * 0.0045);
+    reticleGroup.scale.setScalar(s);
+  }
+}
+
+/* ════════════════════════════════════════════════════════
+   8 — BUILD 3D OBJECT
+   ─────────────────────────────────────────────────────
+   TEXTURE MAPPING STRATEGY:
+     Rectangular  → front face (+Z, mat[4]) gets cutout_url (front view).
+                    left/right faces (±X, mat[0/1]) get side_cutout_url
+                    if available — matching the FV/SV photos taken in index.html.
+     Cylindrical  → cutout_url wrapped 360° around LatheGeometry body.
+     Circular/Disc→ cutout_url wrapped around narrow lathe body.
+
+   Object bottom sits at y=0 within the group.
+   Group is placed at y=surfaceH when tapped.
+
+   SHADOW DISC lives as a scene-level sibling (not child of objGroup)
+   so pinch-to-scale works independently in X/Z only.
+════════════════════════════════════════════════════════ */
+function buildObject() {
+  if (objGroup)   { scene.remove(objGroup);   objGroup   = null; }
+  if (shadowMesh) { scene.remove(shadowMesh); shadowMesh = null; }
+
+  objGroup = new THREE.Group();
+  objGroup.visible = false;
+
+  var w = OBJ.w, h = OBJ.h, l = OBJ.l, rr = w / 2;
+
+  /* ── Helper: load a texture from a URL ── */
+  function loadTex(url, wrapAround) {
+    if (!url) return null;
+    var t = new THREE.TextureLoader().load(url);
+    t.encoding = THREE.sRGBEncoding;
+    if (wrapAround) {
+      t.wrapS = THREE.RepeatWrapping;
+      t.repeat.set(1, 1);
+    } else {
+      t.wrapS = THREE.ClampToEdgeWrapping;
+    }
+    t.wrapT = THREE.ClampToEdgeWrapping;
+    return t;
+  }
+
+  /* ── CYLINDRICAL / CIRCULAR (true cylinder or disc) ── */
+  if (DATA.shape === 'cylindrical' || DATA.shape === 'circular') {
+    var radius  = w / 2;
+    var isDisc  = DATA.shape === 'circular';
+    var cylH    = isDisc ? Math.max(0.02, Math.min(h, w * 0.12)) : h;
+
+    /* True cylinder — CylinderGeometry, not LatheGeometry (which produces vase) */
+    var cylGeo = new THREE.CylinderGeometry(radius, radius, cylH, 64, 1, false);
+    cylGeo.computeVertexNormals();
+
+    /* Single view cutout wrapped 360° around the body */
+    var bodyTex = loadTex(DATA.cutout_url, true);
+    var bmat = bodyTex
+      ? new THREE.MeshStandardMaterial({
+          map: bodyTex, roughness: 0.28, metalness: 0.1,
+          side: THREE.DoubleSide, transparent: true, alphaTest: 0.08
+        })
+      : new THREE.MeshStandardMaterial({
+          color: 0x6b8cba, roughness: 0.28, metalness: 0.1, side: THREE.DoubleSide
+        });
+
+    var body = new THREE.Mesh(cylGeo, bmat);
+    body.position.y = cylH / 2;   /* bottom sits at y=0 in the group */
+    body.castShadow = true;
+    objGroup.add(body);
+
+    var capM = new THREE.MeshStandardMaterial({ color: 0x1a2a3a, roughness: 0.4, metalness: 0.2 });
+
+    var tc = new THREE.Mesh(new THREE.CircleGeometry(radius, 48), capM);
+    tc.rotation.x = -Math.PI / 2;
+    tc.position.y = cylH;
+    objGroup.add(tc);
+
+    var bc = new THREE.Mesh(new THREE.CircleGeometry(radius, 48), capM.clone());
+    bc.rotation.x = Math.PI / 2;
+    bc.position.y = 0.001;
+    objGroup.add(bc);
+
+  /* ── RECTANGULAR ── */
+  } else {
+    /* BoxGeometry face order: +x(right), -x(left), +y(top), -y(bottom), +z(front), -z(back)
+       ─ Front (+Z, index 4): front view cutout (cutout_url)
+       ─ Right (+X, index 0) and Left (-X, index 1): side view cutout (side_cutout_url)
+       ─ Back / top / bottom: flat complementary colours                                      */
+    var frontTex = loadTex(DATA.cutout_url, false);
+    var sideTex  = loadTex(DATA.side_cutout_url, false);
+
+    var frontMat = frontTex
+      ? new THREE.MeshStandardMaterial({
+          map: frontTex, roughness: 0.30, metalness: 0.05,
+          transparent: true, alphaTest: 0.08
+        })
+      : new THREE.MeshStandardMaterial({ color: 0x8aaabb, roughness: 0.4, metalness: 0.05 });
+
+    /* Side material — uses side view cutout if captured, else flat colour */
+    var sideFaceMat = sideTex
+      ? new THREE.MeshStandardMaterial({
+          map: sideTex, roughness: 0.30, metalness: 0.05,
+          transparent: true, alphaTest: 0.08
+        })
+      : new THREE.MeshStandardMaterial({ color: 0x7a9ab8, roughness: 0.45, metalness: 0.1 });
+
+    var geo  = new THREE.BoxGeometry(w, h, l);
+    var mats = [
+      sideFaceMat,                                                                               /* +x right  ← side view */
+      sideFaceMat.clone(),                                                                       /* -x left   ← side view */
+      new THREE.MeshStandardMaterial({ color: 0x9ab8c8, roughness: 0.35 }),                     /* +y top    */
+      new THREE.MeshStandardMaterial({ color: 0x3a4a5e, roughness: 0.6  }),                     /* -y bottom */
+      frontMat,                                                                                   /* +z front  ← FRONT VIEW */
+      new THREE.MeshStandardMaterial({ color: 0x6a8a9a, roughness: 0.4, metalness: 0.05 })     /* -z back   */
+    ];
+    var box = new THREE.Mesh(geo, mats);
+    box.position.y = h / 2;
+    box.castShadow = true;
+    objGroup.add(box);
+
+    var edges = new THREE.LineSegments(
+      new THREE.EdgesGeometry(geo),
+      new THREE.LineBasicMaterial({ color: 0x93C5FD, transparent: true, opacity: 0.32 })
+    );
+    edges.position.y = h / 2;
+    objGroup.add(edges);
+  }
+
+  scene.add(objGroup);
+
+  /* Dimension annotation labels (CSS2DRenderer)
+     Bug 3 fix: removed dead _origToState variable.
+     Bug 4 fix: offset is proportional (max 6% half-dim, min 0.05m) so labels
+                sit cleanly outside both tiny mugs and large wardrobes.         */
+  if (labelRenderer && typeof THREE.CSS2DObject !== 'undefined') {
+    var hw = OBJ.w / 2, hh = OBJ.h / 2, hl = OBJ.l / 2;
+    /* Proportional offset: at least 5cm clear of the face */
+    var ox = Math.max(hw * 0.12, 0.05);
+    var oy = Math.max(hh * 0.12, 0.05);
+    var oz = Math.max(hl * 0.12, 0.05);
+
+    function _makeDimLabel(axisChar, valueCm, pos) {
+      var el = document.createElement('div');
+      el.className = 'dim-label';
+      el.innerHTML = '<span class="axis">' + axisChar + '</span> ' + valueCm.toFixed(0) + ' cm';
+      el.style.display = 'none';
+      var obj2d = new THREE.CSS2DObject(el);
+      obj2d.position.copy(pos);
+      objGroup.add(obj2d);
+      return el;
+    }
+
+    var _dimW = _makeDimLabel('W', DATA.width_cm,  new THREE.Vector3( hw + ox, 0,       0));
+    var _dimH = _makeDimLabel('H', DATA.height_cm, new THREE.Vector3(-hw - ox, hh * 0.5, 0));
+    var _dimD = _makeDimLabel('D', DATA.length_cm, new THREE.Vector3( 0,       0,       hl + oz));
+
+    /* Expose toggle so toState() can show/hide labels without coupling */
+    window._showDimLabels = function(visible) {
+      var disp = visible ? 'block' : 'none';
+      _dimW.style.display = disp;
+      _dimH.style.display = disp;
+      _dimD.style.display = disp;
+    };
+  }
+
+  /* ── Contact shadow disc — scene-level sibling of objGroup ──
+     Scaled independently in X/Z during pinch so it stays flush
+     on the surface regardless of curScale.                       */
+  shadowMesh = new THREE.Mesh(
+    new THREE.CircleGeometry(Math.max(w, l) * 0.88, 32),
+    new THREE.MeshBasicMaterial({
+      color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false
+    })
+  );
+  shadowMesh.rotation.x = -Math.PI / 2;
+  shadowMesh.position.y = surfaceH + 0.002;
+  shadowMesh.visible    = false;
+  scene.add(shadowMesh);
+}
+
+/* ════════════════════════════════════════════════════════
+   9 — DEVICE ORIENTATION → CAMERA
+   ─────────────────────────────────────────────────────
+   ROOT-CAUSE OF THE PARABOLA DRIFT — AND THE FIX:
+
+   The old code did:
+     Euler( oB-90, -oA, -oG, 'YXZ' )  →  quaternion  →  slerp
+
+   The scalar "(oB - 90)" offset is only correct when gamma = 0.
+   The instant the phone rolls even slightly, the YXZ Euler
+   decomposition cross-couples pitch and yaw: any lateral pan of
+   the camera sweeps a vertical arc in world space — the parabola.
+
+   The second silent bug: _fB used a naive EMA without shortest-arc
+   handling. Beta lives on [-180, 180). Crossing ±180° averaged
+   toward 0° instead of staying near ±180° — producing pitch spikes.
+
+   THE FIX — two-step quaternion approach (W3C / Three.js spec):
+   ─────────────────────────────────────────────────────────────
+   Step 1  Euler(beta, alpha, -gamma, 'YXZ') → quaternion Q
+           Maps device axes to Three.js screen axes with no
+           scalar offset coupling.
+   Step 2  Q.multiply( q_portrait )
+           q_portrait = -90° around X.  Without it the camera
+           "looks out the TOP of the phone"; after it the camera
+           looks out the BACK — into the room.  This is the single
+           multiply that was missing and caused all cross-coupling.
+
+   Objects are pre-allocated once at module scope — zero GC churn
+   at 60 fps.
+════════════════════════════════════════════════════════ */
+var oA = 0, oB = 90, oG = 0, hasGyro = false;
+var targetQ = new THREE.Quaternion();
+var _fA = 0, _fB = 90, _fG = 0;
+var GYRO_LP = 0.08;
+
+/* Pre-allocated — never reconstructed inside the animation loop */
+var _doEuler = new THREE.Euler();
+
+/* Portrait correction: -90° around X axis.
+   THREE.Quaternion(x,y,z,w).  Rotation θ around X-axis:
+     x = sin(θ/2),  w = cos(θ/2).  For θ = -π/2:
+     x = -sin(π/4) = -SQRT1_2,  w = cos(π/4) = SQRT1_2.         */
+var _q_portrait = new THREE.Quaternion(-Math.SQRT1_2, 0, 0, Math.SQRT1_2);
+
+/* Camera height above virtual floor origin.
+   Kept as a variable so the hold-height selector can update it
+   before and after boot without touching any FOV/scale math.     */
+var CAMERA_Y = 1.5;
+
+function onOrient(e) {
+  if (e.alpha === null) return;
+  if (!hasGyro) {
+    _fA = e.alpha; _fB = e.beta; _fG = e.gamma;
+    hasGyro = true;
+  }
+
+  /* ── Alpha: shortest-arc EMA on circular [0, 360) ── */
+  var dA = e.alpha - _fA;
+  if (dA >  180) dA -= 360;
+  if (dA < -180) dA += 360;
+  _fA = ((_fA + dA * GYRO_LP) + 360) % 360;
+
+  /* ── Beta: shortest-arc EMA on circular [-180, 180) ─────────────
+     BUG FIX: naive EMA averaged toward 0° when beta crossed ±180°,
+     producing a sudden violent pitch spike every wrap.             */
+  var dB = e.beta - _fB;
+  if (dB >  180) dB -= 360;
+  if (dB < -180) dB += 360;
+  _fB += dB * GYRO_LP;
+
+  /* ── Gamma: [-90, 90] — no wrap needed ── */
+  _fG += (e.gamma - _fG) * GYRO_LP;
+
+  oA = _fA; oB = _fB; oG = _fG;
+}
+
+function applyOrientation() {
+  if (!hasGyro) {
+    /* Sensible default tilt while gyro warms up */
+    camera.rotation.set(THREE.MathUtils.degToRad(-22), 0, 0, 'YXZ');
+    return;
+  }
+
+  /* ── W3C DeviceOrientation → Three.js camera quaternion ───────
+     'YXZ' Euler maps device axes to Three.js screen axes:
+       Y  ←  alpha  (compass heading / yaw)
+       X  ←  beta   (front-back tilt / pitch)
+       Z  ← -gamma  (left-right roll, negated for screen convention)
+
+     After setFromEuler the camera still "looks out the top of the
+     phone".  Multiplying by _q_portrait rotates -90° around X so
+     it looks out the BACK of the device — into the room.
+
+     This single multiply is what eliminates the parabola: without
+     it the axes are permanently cross-coupled at any non-zero gamma,
+     so panning in azimuth sweeps a curved arc vertically.          */
+  _doEuler.set(
+    THREE.MathUtils.degToRad(oB),    /* X — beta  (pitch)     */
+    THREE.MathUtils.degToRad(oA),    /* Y — alpha (yaw)       */
+    THREE.MathUtils.degToRad(-oG),   /* Z — -gamma (roll)     */
+    'YXZ'
+  );
+  targetQ.setFromEuler(_doEuler);
+  targetQ.multiply(_q_portrait);     /* ← CRITICAL portrait fix */
+
+  camera.quaternion.slerp(targetQ, 0.12);
+}
+
+async function requestOrientPerm() {
+  if (typeof DeviceOrientationEvent !== 'undefined' &&
+      typeof DeviceOrientationEvent.requestPermission === 'function') {
+    try {
+      if (await DeviceOrientationEvent.requestPermission() === 'granted')
+        window.addEventListener('deviceorientation', onOrient);
+    } catch {}
+  } else {
+    window.addEventListener('deviceorientation', onOrient);
+  }
+}
+
+/* ════════════════════════════════════════════════════════
+   10 — GESTURES
+   READY:  tap → place
+   PLACED: single drag → rotateY   two-finger → scale
+════════════════════════════════════════════════════════ */
+var pointers   = new Map();
+var dragLastX  = 0;
+var pinchDist0 = 0, scaleBase = 1;
+var tapStart   = { x: 0, y: 0, t: 0 };
+var curScale   = 1;
+var scaleTimer = null;
+
+/* ── ZOOM PILL: persistent live zoom display ──
+   Updates every time the scale changes (pinch, reset).
+   Always visible in the ctrl-bar while PLACED.         */
+function updateZoomPill(pct) {
+  document.getElementById('zoom-pct').textContent = Math.round(pct) + '%';
+}
+
+/* ── SCALE TOAST: transient detailed dims toast ──
+   Shows during/after pinch with exact scaled dimensions.
+   Fades after 1.8 s so it doesn't permanently clutter the view. */
+function showScaleToast(pct) {
+  var el = document.getElementById('scale-toast');
+  var sc = curScale;
+  document.getElementById('st-pct').textContent = Math.round(pct) + '%';
+  document.getElementById('st-dims').textContent =
+    (DATA.width_cm  * sc).toFixed(0) + '×' +
+    (DATA.height_cm * sc).toFixed(0) + '×' +
+    (DATA.length_cm * sc).toFixed(0) + ' cm';
+  el.style.opacity = '1';
+
+  /* Also update the persistent zoom pill */
+  updateZoomPill(pct);
+
+  clearTimeout(scaleTimer);
+  scaleTimer = setTimeout(function() { el.style.opacity = '0'; }, 1800);
+}
+
+function resetScale() {
+  curScale = 1;
+  if (objGroup)   objGroup.scale.setScalar(1);
+  if (shadowMesh) shadowMesh.scale.set(1, 1, 1);
+  showScaleToast(100);
+}
+
+var threeCanvas = document.getElementById('three-c');
+
+threeCanvas.addEventListener('pointerdown', function(e) {
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  dragLastX = e.clientX;
+  tapStart  = { x: e.clientX, y: e.clientY, t: Date.now() };
+  if (pointers.size === 2) {
+    var pts = [...pointers.values()];
+    pinchDist0 = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+    scaleBase  = curScale;
+  }
+});
+
+threeCanvas.addEventListener('pointermove', function(e) {
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (STATE === 'PLACED') {
+    if (pointers.size === 1) {
+      var dx = e.clientX - dragLastX;
+      if (objGroup && Math.abs(dx) > 0.5) objGroup.rotation.y += dx * 0.013;
+      dragLastX = e.clientX;
+    } else if (pointers.size === 2) {
+      var pts  = [...pointers.values()];
+      var dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      if (pinchDist0 > 0 && objGroup) {
+        curScale = Math.max(0.06, Math.min(8, scaleBase * (dist / pinchDist0)));
+        objGroup.scale.setScalar(curScale);
+        /* Scale shadow disc in X/Z only — stays flush on surface */
+        if (shadowMesh) shadowMesh.scale.set(curScale, 1, curScale);
+        showScaleToast(Math.round(curScale * 100));
+      }
+    }
+  }
+});
+
+threeCanvas.addEventListener('pointerup', function(e) {
+  var dt    = Date.now() - tapStart.t;
+  var dd    = Math.hypot(e.clientX - tapStart.x, e.clientY - tapStart.y);
+  var isTap = dt < 300 && dd < 14;
+  pointers.delete(e.pointerId);
+  if (pointers.size < 2) pinchDist0 = 0;
+  if (isTap && STATE === 'READY') tapPlace(e);
+});
+
+threeCanvas.addEventListener('pointercancel', function(e) {
+  pointers.delete(e.pointerId);
+});
+
+/* ── TAP TO PLACE ──
+   Raycast from tap pixel onto _fp (surface plane at y=surfaceH).
+   FREE PLACEMENT: any valid intersection is accepted — no arbitrary
+   z-distance cap. Works at any distance the camera can see.         */
+var _tapRay = new THREE.Raycaster();
+var _tapPt  = new THREE.Vector3();
+
+function tapPlace(e) {
+  var rect = threeCanvas.getBoundingClientRect();
+  var nx   = (e.clientX - rect.left) / rect.width  *  2 - 1;
+  var ny   = (e.clientY - rect.top)  / rect.height * -2 + 1;
+  _tapRay.setFromCamera(new THREE.Vector2(nx, ny), camera);
+  _tapRay.ray.intersectPlane(_fp, _tapPt);
+
+  /* Accept any finite intersection — no z-distance restriction */
+  if (_tapPt && isFinite(_tapPt.x) && isFinite(_tapPt.z)) {
+    objGroup.position.copy(_tapPt);
+    objGroup.position.y = surfaceH;   /* lock bottom to surface */
+    objGroup.visible = true;
+
+    if (shadowMesh) {
+      shadowMesh.position.x = _tapPt.x;
+      shadowMesh.position.z = _tapPt.z;
+      shadowMesh.position.y = surfaceH + 0.002;
+      shadowMesh.scale.set(curScale, 1, curScale);
+      shadowMesh.visible = true;
+    }
+
+    toState('PLACED');
+    showScaleToast(Math.round(curScale * 100));  /* zoom pill + toast both show 100% on first place */
+  }
+}
+
+function reposition() {
+  objGroup.visible = false;
+  if (shadowMesh) shadowMesh.visible = false;
+  toState('READY');
+}
+
+/* ════════════════════════════════════════════════════════
+   11 — ANIMATION LOOP
+════════════════════════════════════════════════════════ */
+function animate() {
+  requestAnimationFrame(animate);
+  applyOrientation();
+  updateReticle();
+  drawScan(scanProg);
+  renderer.render(scene, camera);
+  if (labelRenderer) labelRenderer.render(scene, camera);
+}
+
+/* ════════════════════════════════════════════════════════
+   12 — SCAN TICKER
+   Runs for ~3.2 s then transitions to READY.
+════════════════════════════════════════════════════════ */
+var scanTimer2 = null;
+
+function startScan() {
+  scanProg = 0;
+  toState('SCANNING');
+  var bar   = document.getElementById('scan-bar');
+  var label = document.getElementById('scan-label');
+  var surf  = surfaceLabel();
+  var hint  = 'Tap ' + surf.toLowerCase().replace('top', '').trim() + ' to place object';
+  document.getElementById('place-hint').textContent = hint;
+
+  var sdrop = (CAMERA_Y - surfaceH).toFixed(2);
+  document.getElementById('surface-badge').textContent =
+    surf + ' · ' + sdrop + ' m drop';
+
+  label.textContent = 'SCANNING ' + surf;
+  var start = Date.now(), TOTAL = 3200;
+
+  scanTimer2 = setInterval(function() {
+    scanProg = Math.min((Date.now() - start) / TOTAL, 1);
+    bar.style.width = (scanProg * 100) + '%';
+    if (scanProg > 0.5) label.textContent = surf + ' DETECTED';
+    if (scanProg >= 1)  { clearInterval(scanTimer2); toState('READY'); }
+  }, 40);
+}
+
+/* ════════════════════════════════════════════════════════
+   13 — BOOT
+   Single user tap covers camera + gyro permissions.
+   EXIF focal length drives the Three.js camera FOV for true-scale.
+════════════════════════════════════════════════════════ */
+/* ════════════════════════════════════════════════════════
+   captureAR — hardened v2
+   A  toDataURL() wrapped in try/catch: some iOS versions taint the canvas
+      after drawImage(getUserMediaVideo) — drawImage succeeds, toDataURL
+      throws SecurityError.  Catch retries with WebGL-only canvas.
+   B  _captureDownload uses Blob URL (not raw data: URL) — iOS Safari ignores
+      programmatic anchor-click downloads on data: URLs.
+   C  window.open(blobUrl) last resort for in-app browsers that block anchor downloads.
+   D  _captureNotify() gives instant pill feedback so button is never silent.
+   E  All paths are synchronous until share/download to keep gesture token live.
+════════════════════════════════════════════════════════ */
+
+function _dataUrlToBlob(url) {
+  var parts = url.split(',');
+  var mime  = parts[0].match(/:(.*?);/)[1];
+  var b64   = atob(parts[1]);
+  var arr   = new Uint8Array(b64.length);
+  for (var i = 0; i < b64.length; i++) arr[i] = b64.charCodeAt(i);
+  return new Blob([arr], { type: mime });
+}
+
+function _drawWatermark(ctx, iw, ih) {
+  var wm = 'RoomScan  ' +
+    DATA.width_cm.toFixed(0) + '\u00d7' +
+    DATA.height_cm.toFixed(0) + '\u00d7' +
+    DATA.length_cm.toFixed(0) + ' cm';
+  ctx.font = 'bold 11px "DM Mono", monospace';
+  var tw = ctx.measureText(wm).width;
+  ctx.fillStyle = 'rgba(7,9,18,.62)';
+  ctx.beginPath();
+  if (ctx.roundRect) { ctx.roundRect(10, ih - 34, tw + 22, 24, 6); }
+  else               { ctx.rect(10, ih - 34, tw + 22, 24); }
+  ctx.fill();
+  ctx.fillStyle = 'rgba(232,236,245,.92)';
+  ctx.fillText(wm, 21, ih - 17);
+}
+
+var _capNotifyTimer = null;
+function _captureNotify(msg) {
+  var el = document.getElementById('cap-notify');
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(_capNotifyTimer);
+  _capNotifyTimer = setTimeout(function() { el.classList.remove('show'); }, 3200);
+}
+
+function captureAR() {
+  var video    = document.getElementById('cam');
+  var glCanvas = document.getElementById('three-c');
+  var dpr      = Math.min(window.devicePixelRatio || 1, 2);
+  var iw = window.innerWidth, ih = window.innerHeight;
+
+  function _makeCanvas() {
+    var c   = document.createElement('canvas');
+    c.width  = Math.round(iw * dpr);
+    c.height = Math.round(ih * dpr);
+    var ctx  = c.getContext('2d');
+    ctx.scale(dpr, dpr);
+    return { c: c, ctx: ctx };
+  }
+
+  var primary = _makeCanvas();
+
+  /* 1. Video layer — may silently taint canvas on some iOS versions */
+  var videoDrawn = false;
+  try { primary.ctx.drawImage(video, 0, 0, iw, ih); videoDrawn = true; }
+  catch (e) { primary.ctx.fillStyle = '#070810'; primary.ctx.fillRect(0, 0, iw, ih); }
+
+  /* 2. WebGL layer (preserveDrawingBuffer keeps last rendered frame) */
+  try { primary.ctx.drawImage(glCanvas, 0, 0, iw, ih); } catch (e) {}
+
+  /* 3. Watermark */
+  _drawWatermark(primary.ctx, iw, ih);
+
+  /* 4. Serialise — guard against SecurityError from tainted canvas */
+  var dataUrl;
+  try {
+    dataUrl = primary.c.toDataURL('image/jpeg', 0.92);
+  } catch (e) {
+    /* Canvas tainted by video stream — retry without video layer */
+    if (videoDrawn) {
+      var fallback = _makeCanvas();
+      fallback.ctx.fillStyle = '#070810';
+      fallback.ctx.fillRect(0, 0, iw, ih);
+      try { fallback.ctx.drawImage(glCanvas, 0, 0, iw, ih); } catch (e2) {}
+      _drawWatermark(fallback.ctx, iw, ih);
+      try { dataUrl = fallback.c.toDataURL('image/jpeg', 0.92); }
+      catch (e2) { _captureNotify('\u26a0\ufe0f Screenshot blocked by browser'); return; }
+    } else {
+      _captureNotify('\u26a0\ufe0f Screenshot unavailable on this device');
+      return;
+    }
+  }
+
+  var fileName = 'roomscan-ar.jpg';
+
+  /* 5. Share or download — synchronous until the trigger call */
+  if (navigator.share) {
+    var blob    = _dataUrlToBlob(dataUrl);
+    var file    = new File([blob], fileName, { type: 'image/jpeg' });
+    var payload = { files: [file], title: 'RoomScan AR', text: 'Captured with RoomScan' };
+    var canShare = false;
+    try { canShare = navigator.canShare && navigator.canShare(payload); } catch (e) {}
+
+    if (canShare) {
+      _captureNotify('\ud83d\udcf8 Opening share sheet\u2026');
+      navigator.share(payload).catch(function(e) {
+        if (e && e.name !== 'AbortError') { _captureDownload(dataUrl, fileName); }
+      });
+      return;
+    }
+  }
+
+  _captureDownload(dataUrl, fileName);
+}
+
+/* Blob URL download — more reliable than data: URL on iOS Safari.
+   window.open fallback for in-app browsers that ignore anchor downloads. */
+function _captureDownload(dataUrl, fileName) {
+  var blob    = _dataUrlToBlob(dataUrl);
+  var blobUrl = URL.createObjectURL(blob);
+
+  var a = document.createElement('a');
+  a.href     = blobUrl;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(function() { URL.revokeObjectURL(blobUrl); }, 3000);
+
+  /* Last resort: open in new tab for iOS in-app browsers where download is blocked */
+  var opened = false;
+  try { opened = !!window.open(blobUrl, '_blank'); } catch (e) {}
+  _captureNotify(opened
+    ? '\ud83d\udcf8 Opened in new tab \u2014 long-press to save'
+    : '\ud83d\udcf8 Check your Downloads folder');
+}
+
+async function bootAR() {
+  document.getElementById('start-screen').classList.add('gone');
+
+  /* Await IndexedDB: ensures full payload (textures) is in DATA before
+     buildObject() is called inside initThree(). Usually resolves in <50ms. */
+  await _idbReady;
+
+  /* Re-derive metrics from (potentially upgraded) DATA */
+  OBJ.w    = DATA.width_cm  / 100;
+  OBJ.h    = DATA.height_cm / 100;
+  OBJ.l    = DATA.length_cm / 100;
+  surfaceH = (DATA.surface_height_cm || 0) / 100;
+  _fp.constant = -surfaceH;
+  if (floorMesh) { floorMesh.position.y = surfaceH; }
+
+  /* Camera */
+  var camStream;
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }
+    });
+    var camEl = document.getElementById('cam');
+    camEl.srcObject = camStream;
+    await camEl.play();
+  } catch (err) {
+    document.getElementById('err-panel').hidden = false;
+    document.getElementById('err-msg').textContent = 'Camera blocked:\n' + err.message;
+    return;
+  }
+
+  /* Gyro permission */
+  await requestOrientPerm();
+
+  /* Compute FOV from EXIF or live video size */
+  var vid  = document.getElementById('cam');
+  var vW   = (vid.videoWidth > 0 ? vid.videoWidth : 0) || CAM_EXIF.vW || window.innerWidth;
+  var vH   = (vid.videoHeight > 0 ? vid.videoHeight : 0) || CAM_EXIF.vH || window.innerHeight;
+  var fl35 = CAM_EXIF.fl35;
+  var fov  = calcFOV(fl35, vW, vH);
+  computedVFOV_deg = fov;
+
+  /* Init Three.js with calibrated FOV + current surfaceH */
+  initThree(fov);
+  animate();
+  startScan();
+}
+
+/* ── Show FOV info on start screen before boot ── */
+(function() {
+  var fl  = CAM_EXIF.fl35;
+  var vW  = CAM_EXIF.vW || window.innerWidth;
+  var vH  = CAM_EXIF.vH || window.innerHeight;
+  var fov = calcFOV(fl, vW, vH);
+  document.getElementById('fov-info').textContent = fl
+    ? 'EXIF ' + fl + 'mm → ' + fov.toFixed(1) + '° vFOV (true scale)'
+    : 'Default vFOV ' + fov.toFixed(1) + '° (capture with EXIF for true scale)';
+})();
+</script>
+</body>
+</html>

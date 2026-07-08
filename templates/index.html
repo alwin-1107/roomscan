@@ -1,0 +1,1513 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<meta name="theme-color" content="#070810">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="RoomScan">
+<link rel="manifest" href="/static/manifest.json">
+<link rel="apple-touch-icon" href="/static/icon-192.png">
+<title>RoomScan · Measure</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<!-- exifr lite — reads FocalLengthIn35mmFilm + ImageDescription from JPEG/PNG -->
+<script src="https://cdn.jsdelivr.net/npm/exifr/dist/lite.umd.js"></script>
+<!-- localForage: IndexedDB wrapper, no 5MB limit, for ar_object_data -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/localforage/1.10.0/localforage.min.js"></script>
+<style>
+:root{
+  --bg:#070810;--panel:rgba(7,9,18,.94);--border:rgba(255,255,255,.07);
+  --blue:#4F8EF7;--bdim:rgba(79,142,247,.13);--mint:#00DDA8;
+  --amber:#F59E0B;--red:#EF4444;--text:#E8ECF5;--muted:#52607C
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;font-family:'Syne',system-ui,sans-serif;
+  background:var(--bg);color:var(--text);-webkit-font-smoothing:antialiased}
+
+/* ── PHASE SYSTEM ── */
+.phase{position:fixed;inset:0;display:flex;flex-direction:column;transition:opacity .3s,transform .3s}
+.phase[hidden]{opacity:0;pointer-events:none;transform:scale(.97)}
+
+/* ════════════════════════════════════
+   P1 — LIVE CAMERA
+════════════════════════════════════ */
+#p-cam video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0}
+#gf{position:absolute;top:50%;left:50%;transform:translate(-50%,-56%);
+  width:min(76vw,340px);height:min(58vw,262px);z-index:5;pointer-events:none}
+.gc{position:absolute;width:26px;height:26px;border-color:var(--blue);border-style:solid}
+.gc.tl{top:0;left:0;border-width:3px 0 0 3px;border-radius:8px 0 0 0}
+.gc.tr{top:0;right:0;border-width:3px 3px 0 0;border-radius:0 8px 0 0}
+.gc.bl{bottom:0;left:0;border-width:0 0 3px 3px;border-radius:0 0 0 8px}
+.gc.br{bottom:0;right:0;border-width:0 3px 3px 0;border-radius:0 0 8px 0}
+#gf-label{position:absolute;bottom:-28px;left:50%;transform:translateX(-50%);
+  font-family:'DM Mono',monospace;font-size:9px;letter-spacing:2px;
+  text-transform:uppercase;color:rgba(255,255,255,.42);white-space:nowrap}
+#cam-top{position:relative;z-index:10;display:flex;align-items:center;
+  justify-content:space-between;padding:52px 18px 14px;
+  background:linear-gradient(to bottom,rgba(0,0,0,.72),transparent)}
+.logo{font-size:16px;font-weight:800;letter-spacing:-.5px}
+.logo em{font-style:normal;color:var(--blue)}
+#shape-pill{display:flex;align-items:center;gap:6px;padding:7px 14px;border-radius:20px;
+  background:rgba(255,255,255,.1);backdrop-filter:blur(12px);
+  border:1px solid rgba(255,255,255,.18);font-family:'Syne',sans-serif;
+  font-size:12px;font-weight:600;color:var(--text);cursor:pointer}
+#cam-hint{position:absolute;bottom:148px;left:50%;transform:translateX(-50%);z-index:10;
+  background:rgba(0,0,0,.58);backdrop-filter:blur(12px);
+  border:1px solid var(--border);border-radius:20px;
+  padding:8px 18px;font-family:'DM Mono',monospace;font-size:11px;
+  color:rgba(255,255,255,.68);white-space:nowrap;text-align:center}
+#cam-foot{position:absolute;bottom:0;left:0;right:0;z-index:10;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  padding:16px 24px 46px;
+  background:linear-gradient(to top,rgba(0,0,0,.68),transparent);gap:14px}
+#cap-btn{width:76px;height:76px;border-radius:50%;background:var(--text);
+  border:4px solid rgba(255,255,255,.28);cursor:pointer;position:relative;
+  box-shadow:0 0 0 9px rgba(255,255,255,.1),0 8px 32px rgba(0,0,0,.5);
+  transition:transform .14s,box-shadow .14s;-webkit-tap-highlight-color:transparent}
+#cap-btn::after{content:'';position:absolute;inset:6px;border-radius:50%;
+  background:rgba(255,255,255,.88);transition:background .14s}
+#cap-btn:active{transform:scale(.9);box-shadow:0 0 0 4px rgba(255,255,255,.1)}
+#cap-btn:active::after{background:var(--blue)}
+
+/* Upload button */
+#upload-lbl{display:flex;align-items:center;gap:7px;
+  font-family:'DM Mono',monospace;font-size:10px;letter-spacing:1.5px;
+  text-transform:uppercase;color:rgba(255,255,255,.42);
+  cursor:pointer;padding:8px 18px;border-radius:20px;
+  border:1px dashed rgba(255,255,255,.18);
+  transition:border-color .2s,color .2s;-webkit-tap-highlight-color:transparent}
+#upload-lbl:active{border-color:var(--blue);color:var(--blue)}
+
+/* ── QUICK DIMS STRIP (pre-enter W/H/D before upload) ── */
+#qdims-row{display:flex;align-items:center;gap:6px;width:100%;max-width:340px}
+#qdims-row label{font-family:'DM Mono',monospace;font-size:9px;letter-spacing:1.5px;
+  text-transform:uppercase;color:rgba(255,255,255,.38);white-space:nowrap}
+.qdim-in{width:60px;background:rgba(255,255,255,.08);
+  border:1px solid rgba(255,255,255,.16);border-radius:8px;
+  padding:8px 6px;color:var(--text);font-family:'DM Mono',monospace;
+  font-size:13px;text-align:center;outline:none;
+  -webkit-tap-highlight-color:transparent}
+.qdim-in:focus{border-color:var(--blue)}
+.qdim-in::placeholder{color:rgba(255,255,255,.25);font-size:10px}
+#qdims-clear{padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.12);
+  background:rgba(255,255,255,.05);color:rgba(255,255,255,.4);
+  font-family:'DM Mono',monospace;font-size:10px;cursor:pointer}
+#qdims-active-badge{display:none;align-items:center;gap:5px;
+  font-family:'DM Mono',monospace;font-size:9px;letter-spacing:1px;
+  text-transform:uppercase;color:var(--amber);
+  background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.3);
+  border-radius:10px;padding:5px 10px;width:100%;max-width:340px;
+  justify-content:center}
+#qdims-active-badge.show{display:flex}
+
+/* ════════════════════════════════════
+   P2 — ANNOTATE + MEASURE
+════════════════════════════════════ */
+#p-meas{background:#050609}
+#ann-c{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#050609}
+#instr{position:absolute;top:54px;left:50%;transform:translateX(-50%);z-index:20;
+  background:var(--panel);backdrop-filter:blur(16px);
+  border:1px solid var(--border);border-radius:20px;
+  padding:9px 20px;font-size:12px;font-weight:600;
+  white-space:nowrap;letter-spacing:.3px;transition:border-color .3s,color .3s;
+  max-width:90vw;text-align:center}
+#instr.ok-card{border-color:var(--blue);color:var(--blue)}
+#instr.ok-obj{border-color:var(--mint);color:var(--mint)}
+#instr.warn{border-color:var(--amber);color:var(--amber)}
+.back-btn{position:absolute;top:48px;left:16px;z-index:30;width:40px;height:40px;
+  border-radius:50%;background:rgba(0,0,0,.55);backdrop-filter:blur(10px);
+  border:1px solid var(--border);display:flex;align-items:center;justify-content:center;
+  cursor:pointer;font-size:17px;color:var(--text)}
+
+/* Ref badge */
+#ref-badge{position:absolute;top:48px;right:16px;z-index:30;
+  display:flex;align-items:center;gap:5px;padding:7px 12px;border-radius:16px;
+  background:var(--panel);backdrop-filter:blur(12px);
+  border:1px solid var(--border);font-family:'DM Mono',monospace;
+  font-size:10px;letter-spacing:.8px;color:var(--muted);cursor:pointer}
+#ref-badge span{font-size:14px}
+#ref-badge.active{border-color:var(--blue);color:var(--blue)}
+/* Hide ref-badge in prefed mode */
+#ref-badge.hidden-prefed{opacity:.35;pointer-events:none}
+
+/* ── Drawer ── */
+#meas-drawer{position:absolute;bottom:0;left:0;right:0;z-index:25;
+  background:var(--panel);backdrop-filter:blur(24px);
+  border-radius:22px 22px 0 0;border-top:1px solid var(--border);
+  padding:12px 20px 48px;
+  transform:translateY(100%);transition:transform .45s cubic-bezier(.32,1.4,.56,1)}
+#meas-drawer.open{transform:translateY(0)}
+.notch{width:38px;height:4px;border-radius:2px;background:rgba(255,255,255,.14);margin:0 auto 16px}
+.eyebrow{font-family:'DM Mono',monospace;font-size:9px;letter-spacing:2px;
+  text-transform:uppercase;color:var(--blue);margin-bottom:12px}
+
+/* Shape chips */
+.chip-row{display:flex;gap:8px;margin-bottom:16px}
+.s-chip{flex:1;padding:9px 0;border-radius:10px;text-align:center;
+  font-size:11px;font-weight:700;letter-spacing:.4px;
+  border:1px solid var(--border);background:rgba(255,255,255,.04);
+  color:var(--muted);cursor:pointer;transition:all .2s}
+.s-chip.on{background:var(--bdim);border-color:var(--blue);color:var(--text)}
+
+/* Dim cards */
+.dim-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:16px}
+.dim-card{background:rgba(255,255,255,.04);border:1px solid var(--border);
+  border-radius:10px;padding:12px 10px;text-align:center;
+  transition:border-color .3s,background .3s}
+.dim-card.lit{border-color:var(--blue);background:var(--bdim)}
+.dc-lbl{font-family:'DM Mono',monospace;font-size:9px;letter-spacing:1.5px;
+  text-transform:uppercase;color:var(--muted);margin-bottom:4px}
+.dc-val{font-family:'DM Mono',monospace;font-size:26px;font-weight:500;
+  color:var(--text);line-height:1}
+.dc-unit{font-size:10px;color:var(--blue);margin-top:2px}
+
+/* Accuracy badge shown with EXIF */
+#acc-badge{display:none;align-items:center;gap:6px;
+  font-family:'DM Mono',monospace;font-size:9px;letter-spacing:1px;
+  text-transform:uppercase;color:var(--mint);
+  background:rgba(0,221,168,.08);border:1px solid rgba(0,221,168,.2);
+  border-radius:8px;padding:6px 12px;margin-bottom:14px}
+#acc-badge.show{display:flex}
+
+/* Pre-fed badge — shown when dims come from filename / EXIF description */
+#prefed-badge{display:none;align-items:center;gap:6px;
+  font-family:'DM Mono',monospace;font-size:9px;letter-spacing:1px;
+  text-transform:uppercase;color:var(--amber);
+  background:rgba(245,158,11,.08);border:1px solid rgba(245,158,11,.25);
+  border-radius:8px;padding:6px 12px;margin-bottom:14px}
+#prefed-badge.show{display:flex}
+
+/* ── VLM (AI context agent) badge ─────────────────────
+   Shown when Gemini auto-detected shape + surface.
+   Purple accent to visually distinguish from EXIF (mint)
+   and pre-fed (amber) badges.                           */
+#vlm-badge{display:none;align-items:center;gap:7px;
+  font-family:'DM Mono',monospace;font-size:9px;letter-spacing:1px;
+  text-transform:uppercase;color:#c4b5fd;
+  background:rgba(139,92,246,.09);border:1px solid rgba(139,92,246,.28);
+  border-radius:8px;padding:6px 12px;margin-bottom:14px;cursor:pointer;
+  transition:opacity .3s}
+#vlm-badge.show{display:flex}
+#vlm-badge .vlm-dismiss{margin-left:auto;opacity:.5;font-size:11px;
+  cursor:pointer;line-height:1}
+#vlm-badge .vlm-dismiss:hover{opacity:1}
+
+/* Side-view button */
+#side-btn{width:100%;padding:13px;border-radius:12px;border:1px solid var(--border);
+  background:rgba(255,255,255,.05);color:var(--text);
+  font-family:'Syne',sans-serif;font-size:14px;font-weight:700;
+  cursor:pointer;display:none;align-items:center;justify-content:center;gap:8px;
+  margin-bottom:10px;transition:border-color .2s,background .2s}
+#side-btn.show{display:flex}
+#side-btn.done{border-color:var(--mint);color:var(--mint);background:rgba(0,221,168,.07)}
+
+/* Manual depth input */
+#depth-row{display:none;align-items:center;gap:8px;margin-bottom:10px}
+#depth-row.show{display:flex}
+#depth-in{flex:1;background:rgba(255,255,255,.06);border:1px solid var(--border);
+  border-radius:9px;padding:10px 12px;color:var(--text);
+  font-family:'DM Mono',monospace;font-size:14px;outline:none;
+  -webkit-tap-highlight-color:transparent}
+#depth-in:focus{border-color:var(--blue)}
+#depth-apply{padding:10px 18px;border-radius:9px;border:none;
+  background:var(--blue);color:#fff;font-family:'Syne',sans-serif;
+  font-size:13px;font-weight:700;cursor:pointer}
+
+/* ── SURFACE HEIGHT SELECTOR ──
+   Tells ar.html where the object is resting so the Three.js
+   floor plane y-offset matches real-world perspective.        */
+.surf-eyebrow{font-family:'DM Mono',monospace;font-size:9px;letter-spacing:2px;
+  text-transform:uppercase;color:var(--mint);margin-bottom:8px;margin-top:6px}
+.surf-row{display:flex;gap:8px;margin-bottom:10px}
+.surf-chip{flex:1;padding:8px 4px;border-radius:10px;text-align:center;
+  font-size:10px;font-weight:700;letter-spacing:.2px;line-height:1.4;
+  border:1px solid var(--border);background:rgba(255,255,255,.04);
+  color:var(--muted);cursor:pointer;transition:all .2s;
+  -webkit-tap-highlight-color:transparent}
+.surf-chip.on{background:rgba(0,221,168,.1);border-color:var(--mint);color:var(--mint)}
+#surf-custom-row{display:none;align-items:center;gap:8px;margin-bottom:10px}
+#surf-custom-row.show{display:flex}
+#surf-h-in{flex:1;background:rgba(255,255,255,.06);border:1px solid var(--border);
+  border-radius:9px;padding:10px 12px;color:var(--text);
+  font-family:'DM Mono',monospace;font-size:14px;outline:none;
+  -webkit-tap-highlight-color:transparent}
+#surf-h-in:focus{border-color:var(--mint)}
+#surf-h-apply{padding:10px 18px;border-radius:9px;border:none;
+  background:var(--mint);color:#000;font-family:'Syne',sans-serif;
+  font-size:13px;font-weight:700;cursor:pointer}
+
+/* AR button */
+#ar-btn{width:100%;padding:17px;border-radius:14px;border:none;
+  background:linear-gradient(135deg,#2563EB,#7C3AED);color:#fff;
+  font-family:'Syne',sans-serif;font-size:16px;font-weight:700;
+  cursor:pointer;display:flex;align-items:center;justify-content:center;gap:10px;
+  box-shadow:0 6px 28px rgba(37,99,235,.42);
+  transition:transform .14s,opacity .18s;-webkit-tap-highlight-color:transparent}
+#ar-btn:active{transform:scale(.97)}
+#ar-btn:disabled{opacity:.35;pointer-events:none}
+
+/* ── PRE-FED READY: pulsing glow on the AR button and badge ──
+   Activated via JS when preFedDims are successfully parsed.
+   Two separate animations so the badge and button can have
+   different hue accents without shared keyframe state.          */
+@keyframes _pfBtnGlow {
+  0%,100% {
+    box-shadow: 0 6px 28px rgba(37,99,235,.42),
+                0 0  0px  0px rgba(245,158,11, 0);
+  }
+  50% {
+    box-shadow: 0 6px 36px rgba(37,99,235,.60),
+                0 0 22px  6px rgba(245,158,11,.30);
+  }
+}
+@keyframes _pfBadgePulse {
+  0%,100% {
+    border-color: rgba(245,158,11,.25);
+    box-shadow:   0 0 0px 0px rgba(245,158,11, 0);
+  }
+  50% {
+    border-color: rgba(245,158,11,.75);
+    box-shadow:   0 0 12px 3px rgba(245,158,11,.28);
+  }
+}
+#ar-btn.prefed-ready   { animation: _pfBtnGlow    2.2s ease-in-out infinite; }
+#prefed-badge.prefed-glow { animation: _pfBadgePulse 2.2s ease-in-out infinite; }
+
+/* ════════════════════════════════════
+   LOADING
+════════════════════════════════════ */
+#loading{position:fixed;inset:0;z-index:999;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:18px;
+  background:rgba(5,6,10,.85);backdrop-filter:blur(14px)}
+#loading[hidden]{display:none}
+.ring{width:54px;height:54px;border-radius:50%;
+  border:2px solid rgba(79,142,247,.25);border-top-color:var(--blue);
+  animation:spin .75s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#load-msg{font-family:'DM Mono',monospace;font-size:10px;letter-spacing:2px;
+  color:rgba(255,255,255,.42)}
+
+/* ════════════════════════════════════
+   REF TYPE SHEET
+════════════════════════════════════ */
+#ref-sheet{position:fixed;inset:0;z-index:500;display:flex;align-items:flex-end;
+  background:rgba(0,0,0,.62)}
+#ref-sheet[hidden]{display:none}
+#rsi{width:100%;background:#0b0d1c;border-radius:22px 22px 0 0;
+  padding:14px 18px 52px;border-top:1px solid var(--border);max-height:80vh;overflow-y:auto}
+.m-handle{width:36px;height:4px;background:var(--border);border-radius:2px;margin:0 auto 18px}
+.m-title{font-family:'DM Mono',monospace;font-size:9px;letter-spacing:2px;
+  text-transform:uppercase;color:var(--muted);text-align:center;margin-bottom:4px}
+.m-sub{font-size:11px;color:var(--muted);text-align:center;margin-bottom:16px}
+.ref-opt{display:flex;align-items:center;gap:14px;padding:13px 14px;
+  border-radius:14px;margin-bottom:8px;border:1px solid var(--border);
+  cursor:pointer;transition:all .2s;-webkit-tap-highlight-color:transparent}
+.ref-opt.on,.ref-opt:active{background:var(--bdim);border-color:var(--blue)}
+.ri{font-size:26px;width:36px;text-align:center}
+.rn{font-size:14px;font-weight:700}
+.rd{font-size:11px;color:var(--muted);margin-top:2px}
+.rm{font-family:'DM Mono',monospace;font-size:10px;color:var(--blue);margin-top:3px}
+#exif-section{margin-top:4px;padding-top:14px;border-top:1px solid var(--border)}
+.exif-title{font-family:'DM Mono',monospace;font-size:9px;letter-spacing:2px;
+  text-transform:uppercase;color:var(--muted);margin-bottom:10px}
+.dist-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.dist-chip{padding:10px 0;border-radius:10px;text-align:center;border:1px solid var(--border);
+  font-family:'DM Mono',monospace;font-size:11px;color:var(--muted);cursor:pointer;
+  transition:all .2s;-webkit-tap-highlight-color:transparent}
+.dist-chip.on{background:var(--bdim);border-color:var(--blue);color:var(--text)}
+#exif-note{font-size:10px;color:var(--muted);margin-top:8px;line-height:1.5;text-align:center}
+
+/* ════════════════════════════════════
+   IN-APP TOAST  (replaces alert())
+   ════════════════════════════════════
+   Severity variants:
+     .toast-error  → red  (detection failures, camera blocked)
+     .toast-warn   → amber (soft warnings)
+     .toast-info   → blue (informational)
+   The toast auto-dismisses after 4 s. A manual × button is
+   provided for accessibility. Positioned above the capture
+   button so it's always readable on phone viewports.       */
+#toast-wrap{position:fixed;bottom:160px;left:50%;
+  transform:translateX(-50%);z-index:9000;
+  display:flex;flex-direction:column;align-items:center;gap:8px;
+  pointer-events:none;width:min(90vw,360px)}
+.toast{display:flex;align-items:flex-start;gap:10px;
+  padding:12px 16px;border-radius:14px;
+  backdrop-filter:blur(18px);border:1px solid transparent;
+  font-family:'DM Mono',monospace;font-size:11px;line-height:1.6;
+  letter-spacing:.4px;pointer-events:all;
+  animation:_toastIn .28s cubic-bezier(.34,1.56,.64,1) forwards}
+.toast.hide{animation:_toastOut .22s ease-in forwards}
+.toast-icon{font-size:16px;flex-shrink:0;margin-top:1px}
+.toast-body{flex:1}
+.toast-title{font-weight:700;font-size:12px;margin-bottom:2px}
+.toast-msg{color:rgba(255,255,255,.68);font-size:10px}
+.toast-close{font-size:14px;cursor:pointer;opacity:.55;
+  align-self:center;flex-shrink:0;line-height:1;
+  background:none;border:none;color:inherit;padding:0}
+.toast-close:active{opacity:1}
+/* Severity colours */
+.toast-error{background:rgba(239,68,68,.18);border-color:rgba(239,68,68,.35);color:#fca5a5}
+.toast-warn {background:rgba(245,158,11,.18);border-color:rgba(245,158,11,.35);color:#fcd34d}
+.toast-info {background:rgba(79,142,247,.18);border-color:rgba(79,142,247,.35);color:#93c5fd}
+@keyframes _toastIn{from{opacity:0;transform:translateY(14px) scale(.95)}to{opacity:1;transform:none}}
+@keyframes _toastOut{to{opacity:0;transform:translateY(8px) scale(.97)}}
+
+#shape-modal{position:fixed;inset:0;z-index:500;display:flex;align-items:flex-end;
+  background:rgba(0,0,0,.62)}
+#shape-modal[hidden]{display:none}
+#smi{width:100%;background:#0b0d1c;border-radius:22px 22px 0 0;
+  padding:14px 18px 52px;border-top:1px solid var(--border)}
+.shp-opt{display:flex;align-items:center;gap:14px;padding:14px 14px;
+  border-radius:14px;margin-bottom:8px;border:1px solid var(--border);
+  cursor:pointer;transition:all .2s;-webkit-tap-highlight-color:transparent}
+.shp-opt.on,.shp-opt:active{background:var(--bdim);border-color:var(--blue)}
+.si{font-size:26px}.sn{font-size:14px;font-weight:700}.sd{font-size:11px;color:var(--muted);margin-top:2px}
+</style>
+</head>
+<body>
+
+<!-- ══ PHASE 1: LIVE CAMERA ══ -->
+<div class="phase" id="p-cam">
+  <video id="cam-video" autoplay playsinline muted></video>
+  <div id="gf">
+    <div class="gc tl"></div><div class="gc tr"></div>
+    <div class="gc bl"></div><div class="gc br"></div>
+    <div id="gf-label">REFERENCE OBJECT + TARGET IN FRAME</div>
+  </div>
+  <div id="cam-top">
+    <div class="logo">Room<em>Scan</em></div>
+    <button id="shape-pill" onclick="openShapeModal()">
+      <span id="pill-ic">▣</span> <span id="pill-lb">Rectangular</span>
+    </button>
+  </div>
+  <div id="cam-hint">Place reference + object → capture ↓</div>
+  <div id="cam-foot">
+    <button id="cap-btn" onclick="captureFrame()" aria-label="Capture"></button>
+    <!-- Quick Dims: pre-enter W/H/D (cm) before capture or upload -->
+    <div id="qdims-active-badge">🔖 Quick Dims active — upload any photo now</div>
+    <div id="qdims-row">
+      <label>Dims (cm)</label>
+      <input class="qdim-in" id="qd-w" type="number" min="1" max="999" step="0.5" placeholder="W" inputmode="decimal">
+      <input class="qdim-in" id="qd-h" type="number" min="1" max="999" step="0.5" placeholder="H" inputmode="decimal">
+      <input class="qdim-in" id="qd-d" type="number" min="1" max="999" step="0.5" placeholder="D" inputmode="decimal">
+      <button id="qdims-clear" onclick="clearQuickDims()">✕</button>
+    </div>
+    <!-- Pre-fed upload: pick any photo with dimensions in filename or EXIF -->
+    <label id="upload-lbl" for="photo-upload">📁 Upload photo with pre-set dims</label>
+    <input type="file" id="photo-upload" accept="image/*" style="display:none">
+  </div>
+</div>
+
+<!-- ══ PHASE 2: ANNOTATE + MEASURE ══ -->
+<div class="phase" id="p-meas" hidden>
+  <button class="back-btn" onclick="goBack()">←</button>
+  <!-- Ref type badge — tap to change (hidden in pre-fed mode) -->
+  <div id="ref-badge" onclick="openRefSheet()">
+    <span id="rb-icon">💳</span>
+    <span id="rb-label">Credit Card</span>
+  </div>
+  <canvas id="ann-c"></canvas>
+  <div id="instr">Tap the reference object in the image</div>
+
+  <!-- Measure drawer -->
+  <div id="meas-drawer">
+    <div class="notch"></div>
+    <div class="eyebrow">Detected Dimensions</div>
+
+    <!-- Shape chips -->
+    <div class="chip-row">
+      <div class="s-chip on" data-s="rectangular">▣ RECT</div>
+      <div class="s-chip"   data-s="cylindrical">⬡ CYL</div>
+      <div class="s-chip"   data-s="circular">⬤ DISC</div>
+    </div>
+
+    <!-- Accuracy source badge (EXIF mode) -->
+    <div id="acc-badge">
+      <span>✦</span>
+      <span id="acc-msg">EXIF focal length used</span>
+    </div>
+
+    <!-- Pre-fed badge (filename / EXIF description) -->
+    <div id="prefed-badge">
+      <span>🔖</span>
+      <span id="prefed-msg">Dimensions from filename</span>
+    </div>
+
+    <!-- VLM badge: shown when Gemini auto-detected shape + surface -->
+    <div id="vlm-badge">
+      <span>🤖</span>
+      <span id="vlm-msg">AI detected: —</span>
+      <span class="vlm-dismiss" onclick="dismissVLMBadge()" title="Dismiss">✕</span>
+    </div>
+
+    <!-- Dim cards -->
+    <div class="dim-grid">
+      <div class="dim-card" id="dc-w">
+        <div class="dc-lbl" id="dl-w">Width</div>
+        <div class="dc-val" id="dv-w">—</div>
+        <div class="dc-unit">cm</div>
+      </div>
+      <div class="dim-card" id="dc-h">
+        <div class="dc-lbl">Height</div>
+        <div class="dc-val" id="dv-h">—</div>
+        <div class="dc-unit">cm</div>
+      </div>
+      <div class="dim-card" id="dc-l">
+        <div class="dc-lbl" id="dl-l">Depth</div>
+        <div class="dc-val" id="dv-l">—</div>
+        <div class="dc-unit">cm</div>
+      </div>
+    </div>
+
+    <!-- Side view / manual depth -->
+    <button id="side-btn" onclick="captureSideView()">📸 &nbsp;Add Side View for Depth</button>
+    <div id="depth-row">
+      <input id="depth-in" type="number" min="1" max="999" step="0.5"
+             placeholder="Depth (cm)" inputmode="decimal">
+      <button id="depth-apply" onclick="applyManualDepth()">Set</button>
+    </div>
+
+    <!-- ══ SURFACE HEIGHT SELECTOR ══
+         Tells ar.html where the object is resting.
+         This corrects the perspective/proximity 1:1 scale drift
+         by anchoring the Three.js floor plane at the correct y-offset.  -->
+    <div class="surf-eyebrow">Object Resting Surface</div>
+    <div class="surf-row">
+      <div class="surf-chip on" data-sh="0"  onclick="setSurfaceH(0)">🪵<br>Floor</div>
+      <div class="surf-chip"    data-sh="70" onclick="setSurfaceH(70)">🪑<br>Table</div>
+      <div class="surf-chip"    data-sh="90" onclick="setSurfaceH(90)">🍳<br>Counter</div>
+      <div class="surf-chip"    data-sh="-1" onclick="setSurfaceH(-1)">✏️<br>Custom</div>
+    </div>
+    <div id="surf-custom-row">
+      <input id="surf-h-in" type="number" min="0" max="150" step="1"
+             placeholder="Height above floor (cm)" inputmode="decimal">
+      <button id="surf-h-apply" onclick="applySurfaceH()">Set</button>
+    </div>
+
+    <button id="ar-btn" onclick="openAR()" disabled>🪑 &nbsp;Place in Room</button>
+  </div>
+</div>
+
+<!-- ══ LOADING ══ -->
+<div id="loading" hidden><div class="ring"></div><div id="load-msg">DETECTING</div></div>
+
+<!-- ══ REFERENCE TYPE SHEET ══ -->
+<div id="ref-sheet" hidden onclick="closeRefSheet()">
+  <div id="rsi" onclick="event.stopPropagation()">
+    <div class="m-handle"></div>
+    <div class="m-title">Choose Reference Object</div>
+    <div class="m-sub">What known-size object is in the frame?</div>
+    <div class="ref-opt on" data-r="card" onclick="setRef('card')">
+      <div class="ri">💳</div>
+      <div><div class="rn">Credit / Debit Card</div><div class="rd">Standard ISO 7810</div><div class="rm">85.6 × 53.98 mm</div></div>
+    </div>
+    <div class="ref-opt" data-r="a4" onclick="setRef('a4')">
+      <div class="ri">📄</div>
+      <div><div class="rn">A4 Paper</div><div class="rd">Best for furniture — highly visible</div><div class="rm">210 × 297 mm</div></div>
+    </div>
+    <div class="ref-opt" data-r="letter" onclick="setRef('letter')">
+      <div class="ri">📄</div>
+      <div><div class="rn">US Letter</div><div class="rd">Standard US paper</div><div class="rm">216 × 279 mm</div></div>
+    </div>
+    <div class="ref-opt" data-r="a5" onclick="setRef('a5')">
+      <div class="ri">📓</div>
+      <div><div class="rn">A5 Notebook</div><div class="rd">Small notepad / diary</div><div class="rm">148 × 210 mm</div></div>
+    </div>
+    <div class="ref-opt" data-r="biz" onclick="setRef('biz')">
+      <div class="ri">🪪</div>
+      <div><div class="rn">Business Card</div><div class="rd">Slightly wider than bank card</div><div class="rm">89 × 51 mm</div></div>
+    </div>
+    <div class="ref-opt" data-r="tile30" onclick="setRef('tile30')">
+      <div class="ri">⬜</div>
+      <div><div class="rn">Floor Tile 30 cm</div><div class="rd">Small square ceramic tile</div><div class="rm">300 × 300 mm</div></div>
+    </div>
+    <div class="ref-opt" data-r="tile60" onclick="setRef('tile60')">
+      <div class="ri">⬛</div>
+      <div><div class="rn">Floor Tile 60 cm</div><div class="rd">Large square floor tile</div><div class="rm">600 × 600 mm</div></div>
+    </div>
+    <div id="exif-section">
+      <div class="exif-title">No reference in frame? Estimate distance</div>
+      <div class="dist-grid">
+        <div class="dist-chip" data-d="50"  onclick="setExifDist(50)">50cm</div>
+        <div class="dist-chip" data-d="100" onclick="setExifDist(100)">1 m</div>
+        <div class="dist-chip" data-d="150" onclick="setExifDist(150)">1.5m</div>
+        <div class="dist-chip" data-d="200" onclick="setExifDist(200)">2 m</div>
+        <div class="dist-chip" data-d="300" onclick="setExifDist(300)">3 m</div>
+      </div>
+      <div id="exif-note">Measures using EXIF focal length (if available) + your distance estimate. Less accurate than a reference object.</div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ SHAPE MODAL ══ -->
+<div id="shape-modal" hidden onclick="closeShapeModal()">
+  <div id="smi" onclick="event.stopPropagation()">
+    <div class="m-handle"></div>
+    <div class="m-title" style="font-family:'DM Mono',monospace;font-size:9px;letter-spacing:2px;text-transform:uppercase;color:var(--muted);text-align:center;margin-bottom:16px">Object Shape</div>
+    <div class="shp-opt on" data-s="rectangular" onclick="setShape('rectangular')">
+      <div class="si">📦</div><div><div class="sn">Rectangular</div><div class="sd">Tables, chairs, sofas, shelves</div></div>
+    </div>
+    <div class="shp-opt" data-s="cylindrical" onclick="setShape('cylindrical')">
+      <div class="si">🏺</div><div><div class="sn">Cylindrical</div><div class="sd">Vases, lamps, columns</div></div>
+    </div>
+    <div class="shp-opt" data-s="circular" onclick="setShape('circular')">
+      <div class="si">⬤</div><div><div class="sn">Circular / Disc</div><div class="sd">Round tables, plates</div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ════════════════════════════════════════════════════════
+   REFERENCE TYPE DATABASE
+════════════════════════════════════════════════════════ */
+const REF = {
+  card:   { w: 8.56,  h: 5.398, label: 'Credit Card',    icon: '💳', tol: 0.22 },
+  a4:     { w: 21.0,  h: 29.7,  label: 'A4 Paper',       icon: '📄', tol: 0.20 },
+  letter: { w: 21.6,  h: 27.9,  label: 'US Letter',      icon: '📄', tol: 0.20 },
+  a5:     { w: 14.8,  h: 21.0,  label: 'A5 Notebook',    icon: '📓', tol: 0.20 },
+  biz:    { w: 8.9,   h: 5.1,   label: 'Business Card',  icon: '🪪', tol: 0.25 },
+  tile30: { w: 30.0,  h: 30.0,  label: 'Tile 30cm',      icon: '⬜', tol: 0.30 },
+  tile60: { w: 60.0,  h: 60.0,  label: 'Tile 60cm',      icon: '⬛', tol: 0.30 },
+};
+
+/* ════════════════════════════════════════════════════════
+   STATE
+════════════════════════════════════════════════════════ */
+let shape       = 'rectangular';
+let refKey      = 'card';
+let exifDist    = 0;
+let exifFL35    = null;
+let vidW = 0, vidH = 0;
+let stream      = null;
+let boxes       = [];
+let refBox      = null, objBox = null;
+let sc          = { w: 0, h: 0 };
+let M           = { width: 0, height: 0, length: 0, diam: 0 };
+let sidePhase   = false;
+let sideSc      = { w: 0, h: 0 };
+let sideRefBox  = null, sideObjBox = null;
+const HIT_PAD   = 14;
+
+/* ── PRE-FED STATE ──
+   When the user uploads an image with dims baked into the filename
+   (e.g. chair_W50_H80_D45.jpg) or EXIF ImageDescription, we skip
+   the reference-tap workflow and populate M directly.             */
+let preFedDims    = null;    // { w, h, d } in cm  (d may be null)
+let prefedSource  = '';      // 'Filename' | 'EXIF description' | ''
+let photoObjectURL = null;   // blob URL of uploaded photo for fallback render
+
+/* ── SURFACE HEIGHT STATE ──
+   The object may be on the floor, a table, or a counter.
+   surfaceHeightCm is passed to ar.html so it can offset the
+   Three.js floor plane to y = surfaceHeightCm/100, keeping
+   virtual perspective depth-correct at any viewing distance.    */
+let surfaceHeightCm = 0;     // 0 = floor, 70 = table (~70 cm), 90 = counter
+
+const canvas    = document.getElementById('ann-c');
+const actx      = canvas.getContext('2d');
+const img       = new Image();
+
+/* ════════════════════════════════════════════════════════
+   PHASE HELPERS
+════════════════════════════════════════════════════════ */
+function show(id) {
+  document.querySelectorAll('.phase').forEach(p => { p.hidden = p.id !== id; });
+}
+
+/* ════════════════════════════════════════════════════════
+   CAMERA
+════════════════════════════════════════════════════════ */
+async function startCamera() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }
+    });
+    const vid = document.getElementById('cam-video');
+    vid.srcObject = stream;
+    await vid.play();
+  } catch {
+    showToast(
+      'Camera Blocked',
+      'Allow camera access in your browser settings, then reload the page.',
+      'error', 0
+    );
+  }
+}
+
+function stopCamera() {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null;
+}
+
+/* ════════════════════════════════════════════════════════
+   CAPTURE + EXIF (live camera path)
+════════════════════════════════════════════════════════ */
+async function captureFrame() {
+  const vid = document.getElementById('cam-video');
+  if (!vid.videoWidth) return;
+  vidW = vid.videoWidth; vidH = vid.videoHeight;
+  const cap = document.createElement('canvas');
+  cap.width = vidW; cap.height = vidH;
+  cap.getContext('2d').drawImage(vid, 0, 0);
+  stopCamera();
+
+  const blob = await new Promise(res => cap.toBlob(res, 'image/jpeg', 0.92));
+  readEXIF(blob);   // non-blocking
+  preFedDims = null; prefedSource = '';  // live capture — no pre-fed
+  runDetect(blob, false);
+}
+
+async function readEXIF(blob) {
+  if (!window.exifr) return;
+  try {
+    const e = await exifr.parse(blob, ['FocalLengthIn35mmFilm']);
+    exifFL35 = (e && e.FocalLengthIn35mmFilm > 0) ? e.FocalLengthIn35mmFilm : null;
+    try {
+      localStorage.setItem('cam_exif', JSON.stringify({ fl35: exifFL35, vW: vidW, vH: vidH }));
+    } catch {}
+    document.getElementById('exif-note').textContent = exifFL35
+      ? `EXIF detected: ${exifFL35}mm equiv — accuracy ≈ ±10%`
+      : 'No EXIF focal length — accuracy may vary.';
+  } catch { exifFL35 = null; }
+}
+
+/* ════════════════════════════════════════════════════════
+   PRE-FED DIMENSION PARSING
+   Two strategies:
+     A) Filename pattern   — chair_W50_H80_D45.jpg
+                            item-50x80x45.png
+     B) EXIF ImageDescription / UserComment
+        e.g. "W=50,H=80,D=45" or "50×80×45 cm"
+════════════════════════════════════════════════════════ */
+
+/**
+ * Parse W / H / D (or L) from a filename stem or free text.
+ * Returns { w, h, d } in the unit present (assumed cm by the app).
+ * d may be null if only W×H found.
+ */
+function parseFilenameForDims(name) {
+  // Strip extension if present
+  const base = name.replace(/\.[^.]+$/, '');
+
+  // Pattern A: explicit W50_H80_D45 keys (case-insensitive, separator optional)
+  const wM = base.match(/[Ww][\s=_\-]?(\d+(?:\.\d+)?)/);
+  const hM = base.match(/[Hh][\s=_\-]?(\d+(?:\.\d+)?)/);
+  const dM = base.match(/[DdLl][\s=_\-]?(\d+(?:\.\d+)?)/);
+  if (wM && hM) {
+    return { w: +wM[1], h: +hM[1], d: dM ? +dM[1] : null };
+  }
+
+  // Pattern B: NxNxN or N×N×N (width × height × depth)
+  const m3 = base.match(/(\d+(?:\.\d+)?)\s*[x×_]\s*(\d+(?:\.\d+)?)\s*[x×_]\s*(\d+(?:\.\d+)?)/i);
+  if (m3) return { w: +m3[1], h: +m3[2], d: +m3[3] };
+
+  // Pattern C: NxN  (width × height only)
+  const m2 = base.match(/(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)/i);
+  if (m2) return { w: +m2[1], h: +m2[2], d: null };
+
+  return null;
+}
+
+/** Parse dims from arbitrary text (EXIF description). */
+function parseDimsFromText(text) {
+  if (!text) return null;
+  // NxNxN / N×N×N
+  const m3 = text.match(/(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)/i);
+  if (m3) return { w: +m3[1], h: +m3[2], d: +m3[3] };
+  // W=/H=/D= style
+  const wM = text.match(/[Ww](?:idth)?[\s=:]+(\d+(?:\.\d+)?)/);
+  const hM = text.match(/[Hh](?:eight)?[\s=:]+(\d+(?:\.\d+)?)/);
+  const dM = text.match(/[DdLl](?:epth|ength)?[\s=:]+(\d+(?:\.\d+)?)/);
+  if (wM && hM) return { w: +wM[1], h: +hM[1], d: dM ? +dM[1] : null };
+  // NxN
+  const m2 = text.match(/(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)/i);
+  if (m2) return { w: +m2[1], h: +m2[2], d: null };
+  return null;
+}
+
+/* ════════════════════════════════════════════════════════
+   QUICK DIMS  (pre-enter W/H/D before upload/capture)
+   Highest priority — overrides filename + EXIF description.
+════════════════════════════════════════════════════════ */
+function getQuickDims() {
+  const w = parseFloat(document.getElementById('qd-w').value);
+  const h = parseFloat(document.getElementById('qd-h').value);
+  const d = parseFloat(document.getElementById('qd-d').value);
+  if (w > 0 && h > 0) return { w, h, d: d > 0 ? d : null };
+  return null;
+}
+
+function clearQuickDims() {
+  ['qd-w','qd-h','qd-d'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('qdims-active-badge').classList.remove('show');
+}
+
+/* Live-update badge when user types in Quick Dims */
+['qd-w','qd-h','qd-d'].forEach(id => {
+  document.getElementById(id).addEventListener('input', () => {
+    const active = getQuickDims() !== null;
+    document.getElementById('qdims-active-badge').classList.toggle('show', active);
+    if (active) document.getElementById('upload-lbl').style.borderColor = 'var(--amber)';
+    else        document.getElementById('upload-lbl').style.borderColor = '';
+  });
+});
+
+/* ════════════════════════════════════════════════════════
+   PHOTO UPLOAD HANDLER  (pre-fed workflow)
+════════════════════════════════════════════════════════ */
+document.getElementById('photo-upload').addEventListener('change', async function(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  this.value = '';  // reset so same file can be re-selected
+
+  // Release any previous blob URL
+  if (photoObjectURL) { URL.revokeObjectURL(photoObjectURL); }
+  photoObjectURL = URL.createObjectURL(file);
+
+  loading(true, 'READING METADATA');
+
+  // 0 ─ Quick Dims (highest priority — user typed them manually)
+  const qd = getQuickDims();
+  let dims = qd || null;
+  let src  = qd ? 'Quick Dims' : '';
+
+  // 1 ─ Try filename parsing (only if no Quick Dims)
+  if (!dims) {
+    dims = parseFilenameForDims(file.name);
+    src  = dims ? 'Filename' : '';
+  }
+
+  // 2 ─ Try EXIF fields: ImageDescription, UserComment, FocalLengthIn35mmFilm
+  if (window.exifr) {
+    try {
+      const exifData = await exifr.parse(file, [
+        'ImageDescription', 'UserComment', 'FocalLengthIn35mmFilm'
+      ]);
+      if (exifData) {
+        // Grab focal length for scale accuracy in ar.html
+        if (exifData.FocalLengthIn35mmFilm > 0) {
+          exifFL35 = exifData.FocalLengthIn35mmFilm;
+        }
+        // Parse description for dimensions (only if no dims yet)
+        if (!dims) {
+          const desc = (exifData.ImageDescription || '') + ' ' + (exifData.UserComment || '');
+          const fromExif = parseFilenameForDims(desc.trim()) || parseDimsFromText(desc.trim());
+          if (fromExif) { dims = fromExif; src = 'EXIF description'; }
+        }
+      }
+    } catch { /* graceful — proceed without EXIF */ }
+  }
+
+  preFedDims   = dims;
+  prefedSource = src;
+
+  loading(false);
+
+  // 3 ─ Load image to get natural pixel dimensions for the scale maths
+  const tmpImg = new Image();
+  tmpImg.onload = async () => {
+    vidW = tmpImg.naturalWidth  || 1920;
+    vidH = tmpImg.naturalHeight || 1080;
+
+    // Persist EXIF data for ar.html
+    try {
+      localStorage.setItem('cam_exif', JSON.stringify({ fl35: exifFL35, vW: vidW, vH: vidH }));
+    } catch {}
+
+    // 4 ─ Run YOLO detection on the uploaded file
+    loading(true, preFedDims ? 'DETECTING OBJECTS' : 'DETECTING OBJECTS');
+    try {
+      const blob = await fetch(photoObjectURL).then(r => r.blob());
+      runDetect(blob, false);
+    } catch {
+      loading(false);
+    }
+  };
+  tmpImg.src = photoObjectURL;
+});
+
+/* ════════════════════════════════════════════════════════
+   YOLO DETECT
+════════════════════════════════════════════════════════ */
+async function runDetect(blob, isSideView) {
+  loading(true, isSideView ? 'SCANNING SIDE VIEW' : 'DETECTING OBJECTS');
+  try {
+    const fd = new FormData();
+    fd.append('scene_image', new File([blob], 'frame.jpg', { type: 'image/jpeg' }));
+    const r  = await fetch('/detect', { method: 'POST', body: fd });
+    const d  = await r.json();
+    if (d.error || !d.objects?.length) throw new Error(d.error || 'No objects found');
+
+    img.onload = () => {
+      canvas.width = img.width; canvas.height = img.height;
+      boxes = d.objects;
+      if (!isSideView) {
+        refBox = objBox = null; sideRefBox = sideObjBox = null;
+        sc = { w: 0, h: 0 }; sideSc = { w: 0, h: 0 };
+        M  = { width: 0, height: 0, length: 0, diam: 0 };
+        sidePhase = false;
+        document.getElementById('meas-drawer').classList.remove('open');
+        document.getElementById('ar-btn').disabled = true;
+        document.getElementById('side-btn').classList.remove('show', 'done');
+        document.getElementById('depth-row').classList.remove('show');
+        document.getElementById('acc-badge').classList.remove('show');
+        document.getElementById('prefed-badge').classList.remove('show');
+        resetDimCards();
+
+        /* ── PRE-FED: skip reference tap, populate dims now ── */
+        if (preFedDims) {
+          applyPreFedDims();
+        } else {
+          setInstr('Tap the reference object in the image');
+          document.getElementById('ref-badge').classList.remove('hidden-prefed');
+        }
+
+        show('p-meas');
+
+        /* ── VLM auto-fill: shape + surface from Gemini context agent ──
+           Only runs on the front-view (not side-view) capture.
+           Calls existing setShape() and setSurfaceH() — zero math impact. */
+        if (d.context) applyVLMContext(d.context);
+
+      } else {
+        sideRefBox = sideObjBox = null;
+        setInstr(exifDist > 0
+          ? 'Side view: tap the object to measure depth'
+          : 'Side view: tap REFERENCE, then OBJECT');
+      }
+      draw();
+      loading(false);
+    };
+    img.src = d.image;
+  } catch (e) {
+    loading(false);
+    /* If YOLO fails but we have pre-fed dims, show the raw photo and still allow AR */
+    if (preFedDims && !isSideView) {
+      img.onload = () => {
+        canvas.width = img.width; canvas.height = img.height;
+        boxes = [];
+        M = { width: 0, height: 0, length: 0, diam: 0 };
+        applyPreFedDims();
+        draw();
+        loading(false);
+        show('p-meas');
+      };
+      img.src = photoObjectURL;  // fallback to raw uploaded image
+      return;
+    }
+    showToast(
+      'Detection Failed',
+      'No objects found. Try better lighting, move closer, or reduce clutter in the scene.',
+      'error'
+    );
+    if (!isSideView) { startCamera(); show('p-cam'); }
+  }
+}
+
+/* ── Apply pre-fed dims to M and update UI ── */
+function applyPreFedDims() {
+  /* Auto-select largest detected box as objBox so its cutout reaches AR.
+     Without this, cutout_url stays null → flat coloured box in AR every time. */
+  if (boxes.length > 0 && !objBox) {
+    objBox = boxes.reduce((best, b) => {
+      const area = (b.x2 - b.x1) * (b.y2 - b.y1);
+      const bestArea = (best.x2 - best.x1) * (best.y2 - best.y1);
+      return area > bestArea ? b : best;
+    }, boxes[0]);
+    draw();  // highlight the auto-selected box
+  }
+
+  const { w, h, d } = preFedDims;
+  M.width  = w;
+  M.height = h;
+  M.length = d != null ? d : +(w * 0.60).toFixed(1);
+
+  if (shape === 'cylindrical' || shape === 'circular') {
+    M.diam = w; M.width = w; M.length = w;
+  }
+
+  updateUI();
+
+  // Show pre-fed badge with source + dims summary
+  const badge = document.getElementById('prefed-badge');
+  badge.classList.add('show');
+  const dLabel = d != null ? `×${M.length.toFixed(0)}` : ` (depth est.)`;
+  const srcLabel = prefedSource || 'Manual';
+  document.getElementById('prefed-msg').textContent =
+    `${srcLabel} · ${M.width.toFixed(0)}×${M.height.toFixed(0)}${dLabel} cm`;
+
+  // Hide reference workflow for pre-fed
+  document.getElementById('ref-badge').classList.add('hidden-prefed');
+
+  // For rectangular with no pre-fed depth, still offer side-view / manual
+  if (shape === 'rectangular' && d == null) {
+    document.getElementById('side-btn').classList.add('show');
+    document.getElementById('depth-row').classList.add('show');
+    document.getElementById('depth-in').value = M.length.toFixed(1);
+    setInstr('Pre-fed ✓ — add side view or adjust depth below', 'ok-obj');
+  } else {
+    setInstr('Pre-fed ✓ — tap "Place in Room" when ready', 'ok-obj');
+  }
+
+  setTimeout(() => document.getElementById('meas-drawer').classList.add('open'), 120);
+
+  /* ── Pre-fed glow: pulse the AR button + badge to signal readiness ── */
+  document.getElementById('ar-btn').classList.add('prefed-ready');
+  document.getElementById('prefed-badge').classList.add('prefed-glow');
+}
+
+/* ════════════════════════════════════════════════════════
+   REFERENCE TYPE
+════════════════════════════════════════════════════════ */
+function setRef(key) {
+  refKey = key;
+  exifDist = 0;
+  const r = REF[key];
+  document.getElementById('rb-icon').textContent  = r.icon;
+  document.getElementById('rb-label').textContent = r.label;
+  document.getElementById('ref-badge').classList.add('active');
+  document.querySelectorAll('.ref-opt').forEach(el =>
+    el.classList.toggle('on', el.dataset.r === key));
+  document.querySelectorAll('.dist-chip').forEach(el => el.classList.remove('on'));
+  closeRefSheet();
+  if (!document.getElementById('p-meas').hidden) {
+    refBox = objBox = null; sc = { w: 0, h: 0 };
+    resetDimCards();
+    document.getElementById('meas-drawer').classList.remove('open');
+    document.getElementById('ar-btn').disabled = true;
+    setInstr('Tap the reference object in the image');
+    draw();
+  }
+}
+
+function setExifDist(d) {
+  exifDist = d;
+  document.querySelectorAll('.dist-chip').forEach(el =>
+    el.classList.toggle('on', Number(el.dataset.d) === d));
+  document.querySelectorAll('.ref-opt').forEach(el => el.classList.remove('on'));
+  document.getElementById('rb-icon').textContent  = '📐';
+  document.getElementById('rb-label').textContent = d + ' cm dist';
+  document.getElementById('ref-badge').classList.add('active');
+  closeRefSheet();
+  if (!document.getElementById('p-meas').hidden) {
+    refBox = null; sc = { w: 0, h: 0 };
+    resetDimCards();
+    document.getElementById('meas-drawer').classList.remove('open');
+    document.getElementById('ar-btn').disabled = true;
+    setInstr('Tap the object to measure (no reference needed)');
+    draw();
+  }
+}
+
+/* ════════════════════════════════════════════════════════
+   SCALE CALCULATION
+   A) Reference object in frame → px-to-cm ratio from bbox
+   B) EXIF focal length + user distance → pinhole camera model
+════════════════════════════════════════════════════════ */
+function calcScaleFromRef(b, key) {
+  const r  = REF[key];
+  const bw = b.x2 - b.x1, bh = b.y2 - b.y1;
+  const longR = Math.max(r.w, r.h), shortR = Math.min(r.w, r.h);
+  if (bw >= bh) return { w: longR / bw, h: shortR / bh };
+  return { w: shortR / bw, h: longR / bh };
+}
+
+function calcScaleFromEXIF(distCm) {
+  const fl   = exifFL35 || 27;
+  const f_px = (fl / 35.0) * Math.max(canvas.width, canvas.height);
+  const pxPerCm = f_px / distCm;
+  return { w: 1 / pxPerCm, h: 1 / pxPerCm };
+}
+
+function validateRef(b, key) {
+  if (key === 'tile30' || key === 'tile60') {
+    const bw = b.x2 - b.x1, bh = b.y2 - b.y1;
+    return Math.max(bw, bh) / Math.min(bw, bh) < 1.6;
+  }
+  const { w, h, tol } = REF[key];
+  const bw = b.x2 - b.x1, bh = b.y2 - b.y1;
+  const boxR = Math.max(bw, bh) / Math.min(bw, bh);
+  const refR = Math.max(w, h) / Math.min(w, h);
+  return Math.abs(boxR - refR) / refR < tol;
+}
+
+/* ════════════════════════════════════════════════════════
+   TAP / TOUCH HANDLER
+════════════════════════════════════════════════════════ */
+function onTap(e) {
+  if (!boxes.length) return;
+  // In pre-fed mode the user just uses the AR button — taps are ignored
+  if (preFedDims) return;
+  e.preventDefault();
+  const rect = canvas.getBoundingClientRect();
+  const sx   = canvas.width / rect.width, sy = canvas.height / rect.height;
+  const src  = e.changedTouches ? e.changedTouches[0] : e;
+  const cx   = (src.clientX - rect.left) * sx;
+  const cy   = (src.clientY - rect.top)  * sy;
+
+  for (const b of boxes) {
+    if (cx < b.x1 - HIT_PAD || cx > b.x2 + HIT_PAD ||
+        cy < b.y1 - HIT_PAD || cy > b.y2 + HIT_PAD) continue;
+
+    /* ── EXIF FALLBACK MODE ── */
+    if (exifDist > 0) {
+      if (!sidePhase && !objBox) {
+        objBox = b;
+        sc = calcScaleFromEXIF(exifDist);
+        document.getElementById('acc-badge').classList.add('show');
+        document.getElementById('acc-msg').textContent =
+          exifFL35
+            ? `EXIF ${exifFL35}mm · ${exifDist}cm distance`
+            : `Est. 27mm · ${exifDist}cm distance (no EXIF)`;
+        calc(false);
+        setInstr('Measurements ready ↓', 'ok-obj');
+        setTimeout(() => document.getElementById('meas-drawer').classList.add('open'), 120);
+      } else if (sidePhase && !sideObjBox) {
+        sideObjBox = b;
+        sideSc = calcScaleFromEXIF(exifDist);
+        M.length = (b.x2 - b.x1) * sideSc.w;
+        updateUI();
+        setInstr('✓ Depth updated from side view', 'ok-obj');
+        document.getElementById('side-btn').classList.add('done');
+        document.getElementById('side-btn').textContent = '✓ Side View Done';
+        sidePhase = false;
+      }
+      draw(); break;
+    }
+
+    /* ── REFERENCE OBJECT MODE ── */
+    if (!sidePhase) {
+      if (!refBox) {
+        if (!validateRef(b, refKey)) {
+          setInstr(`⚠ Aspect ratio mismatch for "${REF[refKey].label}" — try another box`, 'warn');
+          return;
+        }
+        refBox = b;
+        sc = calcScaleFromRef(b, refKey);
+        setInstr(`${REF[refKey].label} ✓ — now tap the object`, 'ok-card');
+        draw(); break;
+      }
+      if (!objBox) {
+        objBox = b;
+        calc(false);
+        setInstr('Measurements ready ↓', 'ok-obj');
+        setTimeout(() => document.getElementById('meas-drawer').classList.add('open'), 120);
+        draw(); break;
+      }
+    } else {
+      if (!sideRefBox) {
+        if (!validateRef(b, refKey)) {
+          setInstr('⚠ Reference mismatch in side view', 'warn');
+          return;
+        }
+        sideRefBox = b;
+        sideSc = calcScaleFromRef(b, refKey);
+        setInstr('Side reference ✓ — tap object', 'ok-card');
+        draw(); break;
+      }
+      if (!sideObjBox) {
+        sideObjBox = b;
+        M.length = (b.x2 - b.x1) * sideSc.w;
+        updateUI();
+        setInstr('✓ Depth updated from side view', 'ok-obj');
+        document.getElementById('side-btn').classList.add('done');
+        document.getElementById('side-btn').textContent = '✓ Side View Done';
+        sidePhase = false;
+        draw(); break;
+      }
+    }
+
+    draw(); break;
+  }
+}
+
+canvas.addEventListener('click',    onTap);
+canvas.addEventListener('touchend', onTap, { passive: false });
+
+/* ════════════════════════════════════════════════════════
+   VLM CONTEXT AGENT
+   applyVLMContext() is called by runDetect() when the server
+   returns d.context (shape + surface from Gemini Flash).
+   It calls the EXISTING setShape() and setSurfaceH() — the
+   same functions the user's chip-taps call — so all downstream
+   logic (calc, updateUI, openAR) is 100% unaffected.
+
+   Auto-fill priority (highest → lowest):
+     1. Quick Dims / preFedDims (user's explicit input)
+     2. VLM context             (this function)
+     3. UI defaults             (rectangular / floor)
+════════════════════════════════════════════════════════ */
+
+/* Map VLM surface string → cm value for setSurfaceH() */
+const VLM_SURFACE_CM = { floor: 0, table: 70, counter: 90 };
+
+function applyVLMContext(ctx) {
+  if (!ctx) return;
+
+  const shapeAutoFill = !preFedDims;
+
+  if (shapeAutoFill && ctx.shape &&
+      ['rectangular','cylindrical','circular'].includes(ctx.shape)) {
+    setShape(ctx.shape);
+  }
+  if (ctx.surface && VLM_SURFACE_CM[ctx.surface] !== undefined) {
+    setSurfaceH(VLM_SURFACE_CM[ctx.surface]);
+  }
+
+  const badge = document.getElementById('vlm-badge');
+  const msg   = document.getElementById('vlm-msg');
+  if (badge && msg) {
+    const shapeLabel   = (shapeAutoFill && ctx.shape) ? ctx.shape : '(kept)';
+    const surfaceLabel = ctx.surface || '?';
+    msg.textContent = 'AI: ' + shapeLabel + ' · ' + surfaceLabel;
+    badge.classList.add('show');
+  }
+
+  /* Fit Tip card — Bug 1 fix: pure DOM, no innerHTML with embedded quotes.
+     Bug XSS fix: textContent for user-supplied text from Gemini.             */
+  if (ctx.fit_tip) {
+    let tipCard = document.getElementById('fit-tip-card');
+    if (!tipCard) {
+      tipCard = document.createElement('div');
+      tipCard.id = 'fit-tip-card';
+      tipCard.style.cssText = 'display:flex;align-items:flex-start;gap:8px;' +
+        'padding:10px 14px;margin:6px 0 0 0;' +
+        'background:rgba(79,142,247,.08);border-radius:12px;' +
+        'border:1px solid rgba(79,142,247,.22);' +
+        'font-family:"DM Mono",monospace;font-size:10px;line-height:15px;color:#B8CCF5';
+      if (badge) badge.parentNode.insertBefore(tipCard, badge.nextSibling);
+    }
+    tipCard.innerHTML = '';
+    const icon = document.createElement('span');
+    icon.style.cssText = 'font-size:14px;flex-shrink:0;margin-right:2px';
+    icon.setAttribute('aria-hidden', 'true');
+    icon.textContent = '⭐';          /* star — ASCII-safe, avoids emoji surrogate issues */
+    const text = document.createElement('span');
+    text.style.flex = '1';
+    text.textContent = ctx.fit_tip;       /* textContent: no XSS risk */
+    const btn = document.createElement('span');
+    btn.textContent = '×';
+    btn.setAttribute('onclick', 'hideFitTip()');
+    btn.title = 'Dismiss';
+    btn.style.cssText = 'opacity:.5;cursor:pointer;font-size:14px;flex-shrink:0;margin-left:4px';
+    tipCard.appendChild(icon);
+    tipCard.appendChild(text);
+    tipCard.appendChild(btn);
+    tipCard.style.display = 'flex';
+  }
+}
+
+/* Bug 1 fix: named function avoids inline onclick quote-escaping entirely */
+function hideFitTip() {
+  const c = document.getElementById('fit-tip-card');
+  if (c) c.style.display = 'none';
+}
+
+/* Bug 5 fix: badge dismiss also hides fit tip card */
+function dismissVLMBadge() {
+  document.getElementById('vlm-badge').classList.remove('show');
+  hideFitTip();
+}
+
+/* ════════════════════════════════════════════════════════
+   MEASUREMENTS
+════════════════════════════════════════════════════════ */
+function calc(isSide) {
+  if (!objBox || !sc.w) return;
+  const bw = (objBox.x2 - objBox.x1) * sc.w;
+  const bh = (objBox.y2 - objBox.y1) * sc.h;
+  if (shape === 'cylindrical' || shape === 'circular') {
+    M.diam = bw; M.height = bh; M.width = bw; M.length = bw;
+  } else {
+    M.width  = bw;
+    M.height = bh;
+    if (M.length === 0) M.length = +(bw * 0.60).toFixed(1);
+  }
+  updateUI();
+  if (shape === 'rectangular') {
+    document.getElementById('side-btn').classList.add('show');
+    document.getElementById('depth-row').classList.add('show');
+    document.getElementById('depth-in').value = M.length.toFixed(1);
+  }
+}
+
+function updateUI() {
+  const isCyl  = shape === 'cylindrical', isCirc = shape === 'circular';
+  document.getElementById('dl-w').textContent = (isCyl || isCirc) ? 'Diameter' : 'Width';
+  document.getElementById('dl-l').textContent = 'Depth';
+  /* Hide depth card for both circular AND cylindrical — depth card would show
+     M.diam (diameter) but the label still reads "Depth", which is misleading.
+     Width card already shows the diameter for both shapes.                    */
+  document.getElementById('dc-l').style.display = (isCirc || isCyl) ? 'none' : '';
+  document.getElementById('dv-w').textContent = (isCyl || isCirc) ? M.diam.toFixed(1) : M.width.toFixed(1);
+  document.getElementById('dv-h').textContent = M.height.toFixed(1);
+  document.getElementById('dv-l').textContent = (isCyl || isCirc) ? M.diam.toFixed(1) : M.length.toFixed(1);
+  ['dc-w','dc-h','dc-l'].forEach(id => document.getElementById(id).classList.add('lit'));
+  document.getElementById('ar-btn').disabled = false;
+}
+
+function applyManualDepth() {
+  const v = parseFloat(document.getElementById('depth-in').value);
+  if (v > 0) {
+    M.length = v;
+    document.getElementById('dv-l').textContent = v.toFixed(1);
+  }
+}
+
+function resetDimCards() {
+  ['dv-w','dv-h','dv-l'].forEach(id => document.getElementById(id).textContent = '—');
+  ['dc-w','dc-h','dc-l'].forEach(id => document.getElementById(id).classList.remove('lit'));
+  document.getElementById('acc-badge').classList.remove('show');
+  document.getElementById('prefed-badge').classList.remove('show');
+  document.getElementById('vlm-badge').classList.remove('show');  /* VLM badge reset */
+  /* Also hide the fit-tip card so stale tips from the previous object don't persist */
+  var tip = document.getElementById('fit-tip-card');
+  if (tip) tip.style.display = 'none';
+}
+
+/* ════════════════════════════════════════════════════════
+   SURFACE HEIGHT
+   surfaceHeightCm is passed to ar.html so Three.js can
+   anchor the virtual floor plane at the correct y-offset.
+   This fixes the perspective scale drift at close range.
+════════════════════════════════════════════════════════ */
+function setSurfaceH(cm) {
+  if (cm === -1) {
+    // Custom mode: show input row, mark custom chip
+    document.querySelectorAll('.surf-chip').forEach(el =>
+      el.classList.toggle('on', el.dataset.sh === '-1'));
+    document.getElementById('surf-custom-row').classList.add('show');
+    return;
+  }
+  surfaceHeightCm = cm;
+  document.querySelectorAll('.surf-chip').forEach(el =>
+    el.classList.toggle('on', Number(el.dataset.sh) === cm));
+  document.getElementById('surf-custom-row').classList.remove('show');
+}
+
+function applySurfaceH() {
+  const v = parseFloat(document.getElementById('surf-h-in').value);
+  if (v >= 0 && v <= 150) {
+    surfaceHeightCm = v;
+    document.getElementById('surf-h-in').value = v.toFixed(0);
+  }
+}
+
+/* ════════════════════════════════════════════════════════
+   SIDE VIEW
+════════════════════════════════════════════════════════ */
+async function captureSideView() {
+  const overlay = document.createElement('div');
+  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.95);z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;';
+  const lbl = document.createElement('p');
+  lbl.style.cssText = 'font-family:"DM Mono",monospace;font-size:10px;letter-spacing:2px;text-transform:uppercase;color:rgba(255,255,255,.45);';
+  lbl.textContent = 'SIDE VIEW';
+  const vid = document.createElement('video');
+  vid.autoplay = true; vid.playsInline = true; vid.muted = true;
+  vid.style.cssText = 'border-radius:12px;max-width:92vw;max-height:64vh;object-fit:cover;';
+  const row = document.createElement('div');
+  row.style.cssText = 'display:flex;gap:10px;';
+  const snapBtn = document.createElement('button');
+  snapBtn.textContent = '📸 Capture Side';
+  snapBtn.style.cssText = 'background:#2563EB;color:#fff;padding:12px 24px;border:none;border-radius:10px;font-size:15px;font-weight:700;cursor:pointer;';
+  const cancelBtn = document.createElement('button');
+  cancelBtn.textContent = '✕';
+  cancelBtn.style.cssText = 'background:#374151;color:#fff;padding:12px 18px;border:none;border-radius:10px;font-size:15px;cursor:pointer;';
+  row.append(snapBtn, cancelBtn); overlay.append(lbl, vid, row);
+  document.body.appendChild(overlay);
+
+  let sv;
+  try {
+    sv = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }
+    });
+    vid.srcObject = sv;
+  } catch { overlay.remove(); return; }
+
+  await new Promise((resolve) => {
+    snapBtn.onclick = async () => {
+      const cap = document.createElement('canvas');
+      cap.width = vid.videoWidth; cap.height = vid.videoHeight;
+      cap.getContext('2d').drawImage(vid, 0, 0);
+      sv.getTracks().forEach(t => t.stop());
+      overlay.remove();
+      const blob = await new Promise(res => cap.toBlob(res, 'image/jpeg', 0.92));
+      sidePhase = true;
+      await runDetect(blob, true);
+      resolve();
+    };
+    cancelBtn.onclick = () => { sv.getTracks().forEach(t => t.stop()); overlay.remove(); resolve(); };
+  });
+}
+
+/* ════════════════════════════════════════════════════════
+   ANNOTATION DRAW
+════════════════════════════════════════════════════════ */
+function draw() {
+  actx.clearRect(0, 0, canvas.width, canvas.height);
+  actx.drawImage(img, 0, 0);
+  const lw = Math.max(2.5, canvas.width * 0.003);
+  const fs = Math.max(13, canvas.width * 0.015);
+  boxes.forEach(b => {
+    const isR = (refBox?.idx === b.idx || sideRefBox?.idx === b.idx);
+    const isO = (objBox?.idx === b.idx || sideObjBox?.idx === b.idx);
+    const col = isR ? '#4F8EF7' : isO ? '#00DDA8' : 'rgba(255,255,255,.28)';
+    actx.strokeStyle = col; actx.lineWidth = lw;
+    actx.strokeRect(b.x1, b.y1, b.x2 - b.x1, b.y2 - b.y1);
+    if (isR || isO) {
+      const tag = isR ? 'REF' : 'OBJ';
+      actx.font = `700 ${fs}px DM Mono, monospace`;
+      const tw = actx.measureText(tag).width + 12;
+      actx.fillStyle = col;
+      actx.fillRect(b.x1, b.y1 - fs - 8, tw, fs + 7);
+      actx.fillStyle = '#000';
+      actx.fillText(tag, b.x1 + 6, b.y1 - 4);
+    }
+  });
+  /* In pre-fed mode with no boxes, draw a subtle "pre-fed" overlay */
+  if (preFedDims && !boxes.length) {
+    actx.font = `700 ${Math.max(18, canvas.width * 0.03)}px Syne, sans-serif`;
+    actx.fillStyle = 'rgba(245,158,11,.6)';
+    actx.textAlign = 'center';
+    actx.fillText('PRE-FED DIMS — YOLO UNAVAILABLE', canvas.width / 2, canvas.height * 0.92);
+    actx.textAlign = 'left';
+  }
+}
+
+/* ════════════════════════════════════════════════════════
+   OPEN AR
+   Passes dimensions + surface height to ar.html via
+   localStorage so Three.js can correctly position the
+   virtual floor plane for 1:1 perspective accuracy.
+════════════════════════════════════════════════════════ */
+async function openAR() {
+  const isCyl = shape === 'cylindrical', isCirc = shape === 'circular';
+  const payload = {
+    shape,
+    width_cm:          (isCyl || isCirc) ? (M.diam   || 30) : (M.width  || 30),
+    height_cm:         M.height || 40,
+    length_cm:         (isCyl || isCirc) ? (M.diam   || 30) : (M.length || 20),
+    cutout_url:        objBox?.cutout || null,
+    side_cutout_url:   sideObjBox?.cutout || null,
+    surface_height_cm: surfaceHeightCm
+  };
+  /* Slim (no textures) to localStorage first — sync, instant, always works */
+  const slim = Object.assign({}, payload, { cutout_url: null, side_cutout_url: null });
+  try { localStorage.setItem('ar_object_data', JSON.stringify(slim)); } catch {}
+  /* Full payload (with cutout textures) to IndexedDB — no 5MB cap */
+  try {
+    await localforage.setItem('ar_object_data', payload);
+  } catch (e) {
+    console.warn('[openAR] localForage write failed — texture uses localStorage slim fallback:', e);
+  }
+  window.location.href = '/ar';
+}
+
+/* ════════════════════════════════════════════════════════
+   SHAPE
+════════════════════════════════════════════════════════ */
+const ICONS  = { rectangular: '▣', cylindrical: '⬡', circular: '⬤' };
+const LABELS = { rectangular: 'Rectangular', cylindrical: 'Cylindrical', circular: 'Circular' };
+
+function setShape(s) {
+  shape = s;
+  document.getElementById('pill-ic').textContent = ICONS[s];
+  document.getElementById('pill-lb').textContent = LABELS[s];
+  document.querySelectorAll('.shp-opt').forEach(el => el.classList.toggle('on', el.dataset.s === s));
+  document.querySelectorAll('.s-chip').forEach(el  => el.classList.toggle('on',  el.dataset.s === s));
+  closeShapeModal();
+  if (objBox || preFedDims) calc(false);
+}
+document.querySelectorAll('.s-chip').forEach(el => el.addEventListener('click', () => setShape(el.dataset.s)));
+
+/* ════════════════════════════════════════════════════════
+   MISC
+════════════════════════════════════════════════════════ */
+function goBack() {
+  refBox = objBox = null; boxes = []; sidePhase = false;
+  exifDist = 0; exifFL35 = null;
+  preFedDims = null; prefedSource = '';
+  if (photoObjectURL) { URL.revokeObjectURL(photoObjectURL); photoObjectURL = null; }
+  document.getElementById('ref-badge').classList.remove('hidden-prefed', 'active');
+  document.getElementById('prefed-badge').classList.remove('show', 'prefed-glow');
+  document.getElementById('ar-btn').classList.remove('prefed-ready');
+  show('p-cam'); startCamera();
+}
+function openRefSheet()   { document.getElementById('ref-sheet').hidden = false; }
+function closeRefSheet()  { document.getElementById('ref-sheet').hidden = true; }
+function openShapeModal() { document.getElementById('shape-modal').hidden = false; }
+function closeShapeModal(){ document.getElementById('shape-modal').hidden = true; }
+function loading(on, msg) {
+  document.getElementById('loading').hidden = !on;
+  if (msg) document.getElementById('load-msg').textContent = msg;
+}
+
+/* ════════════════════════════════════════════════════════
+   IN-APP TOAST
+   showToast(title, message, severity, duration_ms)
+   severity: 'error' | 'warn' | 'info'   default: 'error'
+   duration: default 4000 ms  (0 = persistent until ×)
+════════════════════════════════════════════════════════ */
+function showToast(title, msg, severity, duration) {
+  severity = severity || 'error';
+  duration = (duration === undefined) ? 4000 : duration;
+  const wrap = document.getElementById('toast-wrap');
+  const icons = { error: '⚠️', warn: '💡', info: 'ℹ️' };
+
+  const el = document.createElement('div');
+  el.className = 'toast toast-' + severity;
+  el.innerHTML =
+    '<span class="toast-icon">' + (icons[severity] || '⚠️') + '</span>' +
+    '<div class="toast-body">' +
+      '<div class="toast-title">' + title + '</div>' +
+      (msg ? '<div class="toast-msg">' + msg + '</div>' : '') +
+    '</div>' +
+    '<button class="toast-close" aria-label="Dismiss">✕</button>';
+
+  function dismiss() {
+    el.classList.add('hide');
+    el.addEventListener('animationend', () => el.remove(), { once: true });
+  }
+  el.querySelector('.toast-close').addEventListener('click', dismiss);
+  if (duration > 0) setTimeout(dismiss, duration);
+
+  wrap.appendChild(el);
+}
+function setInstr(t, cls) {
+  const el = document.getElementById('instr');
+  el.textContent = t; el.className = cls || '';
+}
+
+/* ════════════════════════════════════════════════════════
+   INIT
+════════════════════════════════════════════════════════ */
+startCamera();
+</script>
+<!-- ══ IN-APP TOAST CONTAINER ══ -->
+<div id="toast-wrap" aria-live="polite" aria-atomic="false"></div>
+
+<script>
+/* ════════════════════════════════════════════════════════
+   SERVICE WORKER REGISTRATION
+   Registered here (end of body) so it doesn't block the
+   critical render path.  The SW intercepts only GET
+   requests — POST /detect always goes to the live server.
+════════════════════════════════════════════════════════ */
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function() {
+    navigator.serviceWorker.register('/sw.js', { scope: '/' })
+      .then(function(reg) {
+        console.log('[RoomScan SW] registered, scope:', reg.scope);
+      })
+      .catch(function(err) {
+        /* Non-fatal — app works without SW, just no offline/install */
+        console.warn('[RoomScan SW] registration failed:', err);
+      });
+  });
+}
+</script>
+</body>
+</html>

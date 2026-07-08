@@ -1,0 +1,14 @@
+# Security
+.env
+
+# Virtual Environment
+venv/
+
+# Python Cache
+__pycache__/
+*.pyc
+
+# Local testing files & personal notes
+cmd_commands.txt
+random-test-objects/
+
